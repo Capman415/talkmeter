@@ -3,9 +3,12 @@
   var dep = function () {
     return typeof TMAudio !== 'undefined' ? TMAudio : require('./audio.js');
   };
-  if (typeof module === 'object' && module.exports) module.exports = factory(dep());
-  else root.TMDetector = factory(dep());
-})(typeof self !== 'undefined' ? self : this, function (TMAudio) {
+  var dep2 = function () {
+    return typeof CatCareMod !== 'undefined' ? CatCareMod : (typeof module === 'object' && module.exports ? require('./catcare.js') : root.CatCare);
+  };
+  if (typeof module === 'object' && module.exports) module.exports = factory(dep(), dep2());
+  else root.TMDetector = factory(dep(), dep2());
+})(typeof self !== 'undefined' ? self : this, function (TMAudio, CatMod) {
   'use strict';
 
   var RECENT_MAX = 120; // 1.2s at 10ms hop
@@ -123,11 +126,15 @@
     this.speechGate = false;
     this.speechRms = 0;
     this.speechMs = null;
+    this.care = new CatMod.CatCare(opts.care || {});
   }
 
   TalkMeterEngine.prototype.setProfile = function (p) { this.profile = p; };
   TalkMeterEngine.prototype.setSensitivity = function (s) { this.sensitivity = +s; };
   TalkMeterEngine.prototype.setNoiseFloor = function (n) { this.noiseFloor = +n; };
+  // Live change of cat settings: { classMinutes, sickSpeed, healSpeed }
+  TalkMeterEngine.prototype.setCare = function (o) { this.care.configure(o || {}); };
+  TalkMeterEngine.prototype.reviveCat = function () { return this.care.revive(); };
 
   TalkMeterEngine.prototype.resetSession = function (nowMs) {
     this.nowMs = nowMs || 0;
@@ -148,6 +155,7 @@
     this.lastTickMs = this.nowMs;
     this.musicLikely = false;
     this.status = 'listening';
+    if (this.care) this.care.reset();
     this.recent = [];
     this.prevMag = null;
     this.pusher.reset();
@@ -320,6 +328,9 @@
       this.voiceInfo = { label: 'just you', tag: 'just-you', unique: 1, rough: true };
     }
 
+    // Cat care: chatter seconds weighted by voice level; calm moments heal.
+    this.care.tick(dt, this.chatterActive, this.voiceInfo.tag);
+
     var target = 0;
     if (this.chatterActive) {
       if (this.voiceInfo.tag === 'lots') target = 0.92;
@@ -374,6 +385,7 @@
       pSpeech: this.pSpeech,
       sessionSec: this.sessionStartMs == null ? 0 : (this.nowMs - this.sessionStartMs) / 1000,
       teacherTalkSec: this.teacherTalkMs / 1000,
+      cat: this.care.getState(),
       debug: this.debug
     };
   };
@@ -390,6 +402,8 @@
       teacherTalkSec: state.teacherTalkSec,
       endedAt: endedAt || new Date().toISOString()
     };
+    var cs = this.care.summary();
+    for (var ck in cs) if (Object.prototype.hasOwnProperty.call(cs, ck)) summary[ck] = cs[ck];
     summary.text = formatSummary(summary);
     this.status = 'ended';
     return summary;

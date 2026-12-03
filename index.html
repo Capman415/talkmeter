@@ -20,7 +20,7 @@
           <img class="brand-mark" src="assets/favicon.svg" alt="">
           <div>
             <h1>Talk Meter</h1>
-            <div class="sub">Steady Bots classroom tool · v0.3</div>
+            <div class="sub">Steady Bots classroom tool · v0.4</div>
           </div>
         </div>
         <p class="lead">A small window you can park in the corner of the Smartboard. It watches for voices talking over you — not who is talking — and gives you a count at the end of class.</p>
@@ -74,9 +74,20 @@
         <div class="block">
           <h2>Display</h2>
           <label class="check"><input type="checkbox" id="show-hear" checked> Show “what I hear” (Voices / Music / Clapping / Other / Quiet)</label>
-          <label class="field" for="character-select">Character</label>
+          <label class="field" for="character-select">Meter display (Gauge or Cat)</label>
           <select id="character-select"></select>
-          <p class="lead" style="margin:8px 0 0;font-size:13px" id="character-note">The riveted meter gauge is the current view. A cartoon cat (and later a hospital bed / gravestone class-mark) is planned next — the app already has a hook to swap characters.</p>
+          <p class="lead" style="margin:8px 0 0;font-size:13px" id="character-note">Cat: a pixel-art cat in a hospital bed gets a little sicker as the room chats over you, and recovers when it’s calm. Gauge: the riveted meter.</p>
+        </div>
+
+        <div class="block" id="cat-settings">
+          <h2>Cat care</h2>
+          <p class="lead" style="margin:0 0 8px;font-size:13px">The cat’s health follows how long and how loud the chatter is, not how many times it starts. It has 12 sick stages, so it takes sustained chatter to get really sick.</p>
+          <label class="field" for="cat-class-min">Class length: <strong id="cat-class-min-label">30 min</strong></label>
+          <input type="range" id="cat-class-min" min="5" max="90" step="5" value="30">
+          <label class="field" for="cat-sick">Gets sick: <strong id="cat-sick-label">Normal</strong></label>
+          <input type="range" id="cat-sick" min="0" max="100" value="50">
+          <label class="field" for="cat-heal">Gets better: <strong id="cat-heal-label">Normal</strong></label>
+          <input type="range" id="cat-heal" min="0" max="100" value="50">
         </div>
 
         <div class="btn-row" style="margin-top:16px">
@@ -104,9 +115,9 @@
           </div>
         </div>
 
-        <div id="character-stage" data-character="gauge">
-          <div data-character-panel="gauge" class="gauge-wrap">
-            <div class="gauge-house">
+        <div id="character-stage" data-character="cat">
+          <div class="gauge-wrap">
+            <div data-character-panel="gauge" class="gauge-house" hidden>
               <div class="gauge-cap"></div>
               <div class="gauge-tube" data-level="quiet">
                 <div class="gauge-fill" id="gauge-fill"></div>
@@ -117,23 +128,46 @@
               </div>
               <div class="gauge-readout" id="gauge-readout">0%</div>
             </div>
+
+            <div data-character-panel="cat" class="cat-art" id="cat-art" hidden>
+              <div class="cat-frame" id="cat-frame">
+                <canvas id="cat-canvas" width="96" height="72" role="img" aria-label="A cartoon cat in a hospital bed with a thermometer. It feels sicker as the room gets louder."></canvas>
+              </div>
+              <div class="cat-caption">
+                <span class="cat-name" id="cat-name">Feeling great</span>
+                <span class="cat-stage" id="cat-stage">Stage 0 of 12</span>
+              </div>
+              <div class="cat-dots" id="cat-dots" aria-hidden="true"></div>
+              <div class="cat-note" id="cat-note" aria-live="polite">&nbsp;</div>
+              <div class="cat-grave" id="cat-grave" hidden>
+                <div class="cat-grave-text">Oh no… Class mark.</div>
+                <button type="button" class="btn gold" id="btn-revive">Revive the cat</button>
+              </div>
+              <div class="cat-foot">
+                <span class="cat-marks" id="cat-marks">Class marks: 0</span>
+                <button type="button" class="btn ghost small" id="btn-cat-reset" title="Make the cat healthy again without a mark">Reset cat</button>
+              </div>
+            </div>
+
             <div class="gauge-side">
               <div class="pills-row">
                 <div class="pill" id="status-pill" data-status="listening">Listening</div>
                 <div class="pill hear" id="hear-pill" data-hear="quiet">Quiet</div>
               </div>
-              <div class="stat">
-                <div class="k">Chatter starts</div>
-                <div class="v" id="stat-starts">0</div>
-              </div>
-              <div class="stat">
-                <div class="k">Voices (rough)</div>
-                <div class="v" id="stat-voices">quiet</div>
-                <div class="hint">Rough estimate — not an exact count</div>
-              </div>
-              <div class="stat">
-                <div class="k">Usual delay</div>
-                <div class="v" id="stat-delay">—</div>
+              <div class="stats-row">
+                <div class="stat">
+                  <div class="k">Chatter starts</div>
+                  <div class="v" id="stat-starts">0</div>
+                </div>
+                <div class="stat">
+                  <div class="k">Voices (rough)</div>
+                  <div class="v" id="stat-voices">quiet</div>
+                  <div class="hint">Rough estimate — not an exact count</div>
+                </div>
+                <div class="stat">
+                  <div class="k">Usual delay</div>
+                  <div class="v" id="stat-delay">—</div>
+                </div>
               </div>
             </div>
           </div>
@@ -167,12 +201,19 @@
           <h2>This class</h2>
           <div id="summary-details"></div>
         </div>
+        <div class="block" id="cat-report" hidden>
+          <h2>The cat</h2>
+          <div class="cat-report-hero" id="cat-report-hero"></div>
+          <div class="cat-tl" id="cat-timeline" aria-hidden="true"></div>
+          <div class="cat-tl-axis"><span>start</span><span id="cat-tl-end">end</span></div>
+          <div class="cat-stage-times" id="cat-stage-times"></div>
+        </div>
         <div class="block">
           <h2>Trend (this browser)</h2>
           <div class="bars" id="trend-bars" aria-hidden="true"></div>
           <table class="hist-table" id="hist-table">
             <thead>
-              <tr><th>When</th><th>Starts</th><th>Usual delay</th><th>Length</th></tr>
+              <tr><th>When</th><th>Starts</th><th>Usual delay</th><th>Length</th><th>Marks</th></tr>
             </thead>
             <tbody></tbody>
           </table>
@@ -190,8 +231,10 @@
 
   <script src="js/audio.js"></script>
   <script src="js/speechnet.js"></script>
+  <script src="js/catcare.js"></script>
   <script src="js/detector.js"></script>
   <script src="js/store.js"></script>
+  <script src="js/pixelcat.js"></script>
   <script src="js/characters.js"></script>
   <script src="js/app.js"></script>
 </body>

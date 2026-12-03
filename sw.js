@@ -1,5 +1,5 @@
 /* Talk Meter service worker — caches the app so it keeps working offline after the first load. */
-var CACHE = 'talkmeter-v0.3.0';
+var CACHE = 'talkmeter-v0.4.0';
 var ASSETS = [
   './',
   './index.html',
@@ -7,8 +7,10 @@ var ASSETS = [
   './css/style.css',
   './js/audio.js',
   './js/speechnet.js',
+  './js/catcare.js',
   './js/detector.js',
   './js/store.js',
+  './js/pixelcat.js',
   './js/characters.js',
   './js/app.js',
   './assets/favicon.svg',

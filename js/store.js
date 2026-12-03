@@ -40,7 +40,10 @@
         micId: '',
         position: 'bottom-right',
         size: 'compact',
-        character: 'gauge',
+        character: 'cat',
+        catClassMin: 30,
+        catSickSpeed: 0.5,
+        catHealSpeed: 0.5,
         showHear: true,
         roomSpeechTh: null,
         roomP95Speech: null,
@@ -120,6 +123,13 @@
       teacherTalkSec: entry.teacherTalkSec || 0,
       peakLevel: entry.peakLevel || ''
     };
+    if (entry.catShown) {
+      row.catShown = true;
+      row.catMarks = entry.catMarks || 0;
+      row.catPeakStage = entry.catPeakStage || 0;
+      row.catStageSec = Array.isArray(entry.catStageSec) ? entry.catStageSec.slice(0, 14) : [];
+      row.catTimeline = Array.isArray(entry.catTimeline) ? entry.catTimeline.slice(0, 60) : [];
+    }
     data.history.push(row);
     if (data.history.length > HISTORY_MAX) {
       data.history = data.history.slice(data.history.length - HISTORY_MAX);
@@ -147,7 +157,8 @@
 
   function historyCsv(history) {
     var rows = history || load().history;
-    var header = ['ended_at_local', 'duration_sec', 'chatter_starts', 'usual_delay_sec', 'peak_gauge', 'peak_level', 'teacher_talk_sec'];
+    var header = ['ended_at_local', 'duration_sec', 'chatter_starts', 'usual_delay_sec', 'peak_gauge', 'peak_level', 'teacher_talk_sec',
+      'class_marks', 'cat_peak_stage', 'cat_stage_seconds', 'cat_timeline'];
     var lines = [header.join(',')];
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
@@ -164,7 +175,11 @@
         csvEscape(r.usualDelaySec == null ? '' : Math.round(r.usualDelaySec * 10) / 10),
         csvEscape(Math.round((r.peakGauge || 0) * 100)),
         csvEscape(r.peakLevel || ''),
-        csvEscape(Math.round((r.teacherTalkSec || 0) * 10) / 10)
+        csvEscape(Math.round((r.teacherTalkSec || 0) * 10) / 10),
+        csvEscape(r.catShown ? (r.catMarks || 0) : ''),
+        csvEscape(r.catShown ? (r.catPeakStage || 0) : ''),
+        csvEscape(r.catShown && r.catStageSec ? r.catStageSec.join(' ') : ''),
+        csvEscape(r.catShown && r.catTimeline ? r.catTimeline.map(function (p) { return p[0] + ':' + p[1]; }).join(' ') : '')
       ].join(','));
     }
     return lines.join('\n');

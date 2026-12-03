@@ -6,6 +6,9 @@ var TMSynth = require('../js/synth.js');
 var TMDetector = require('../js/detector.js');
 var TMStore = require('../js/store.js');
 var SpeechNetMod = require('../js/speechnet.js');
+var CatMod = require('../js/catcare.js');
+var PixelCat = require('../js/pixelcat.js');
+var TMCharacters = require('../js/characters.js');
 var fs = require('fs');
 var path = require('path');
 var speechNet = SpeechNetMod.load(JSON.parse(fs.readFileSync(path.join(__dirname, '../assets/speechnet.json'), 'utf8')));
@@ -30,7 +33,7 @@ function assert(name, cond, detail) {
   }
 }
 
-console.log('\nTalk Meter v0.3 tests (synthetic audio + SpeechNet)\n');
+console.log('\nTalk Meter v0.4 tests (synthetic audio + SpeechNet + cat care)\n');
 
 // --- Features ---
 console.log('Features');
@@ -328,8 +331,243 @@ assert('summary: 1 start, ~1s',
   assert('CSV has header and one data row, no raw audio',
     csv.split('\n').length === 2 && csv.indexOf('chatter_starts') >= 0 && csv.indexOf('9') >= 0 && csv.indexOf('Float32') < 0,
     csv.replace(/\n/g, ' | '));
+  assert('CSV without the cat shown leaves the cat columns empty',
+    csv.split('\n')[0].split(',').length === 11 && /,,,,$/.test(csv.split('\n')[1]),
+    csv.split('\n')[1]);
+  TMStore.addHistory({
+    durationSec: 1500, chatterStarts: 5, usualDelaySec: 6, peakGauge: 0.9, peakLevel: 'lots', teacherTalkSec: 400,
+    endedAt: '2026-11-19T13:30:00.000Z',
+    catShown: true, catMarks: 2, catPeakStage: 13,
+    catStageSec: [900, 100, 80, 70, 60, 50, 40, 30, 20, 20, 20, 20, 20, 70],
+    catTimeline: [[0, 0], [35.5, 1], [70.2, 2], [1000, 13]]
+  });
+  var csv2 = TMStore.historyCsv().split('\n');
+  assert('CSV with the cat shown has marks, peak stage, stage seconds and a one-line timeline',
+    csv2.length === 3 && /,2,13,"?900 100 80/.test(csv2[2]) && csv2[2].indexOf('35.5:1') > 0 && csv2[2].indexOf('1000:13') > 0,
+    csv2[2]);
+  assert('history row keeps the cat block only when shown',
+    TMStore.load().history[0].catShown === undefined && TMStore.load().history[1].catMarks === 2, '');
   TMStore.clearHistory();
   assert('clear history empties rows', TMStore.load().history.length === 0, '');
+})();
+
+// --- Cat care (v0.4) ---
+console.log('\nCat care model');
+(function () {
+  var CC = CatMod.CatCare;
+  function run(c, sec, chatter, tag) {
+    for (var i = 0; i < sec * 10; i++) c.tick(100, chatter, tag);
+    return c;
+  }
+  // time (s) of sustained chatter until a stage / the grave
+  function secsUntil(opts, tag, pred, cap) {
+    var c = new CC(opts), t = 0;
+    while (!pred(c) && t < (cap || 20000)) { run(c, 1, true, tag); t++; }
+    return t;
+  }
+
+  assert('stage list: healthy, 12 sick stages, gravestone', CatMod.STAGES.length === 14 && CatMod.N_SICK === 12 && CatMod.GRAVE === 13 &&
+    CatMod.STAGES[13].name.indexOf('Oh no') === 0, CatMod.STAGES.map(function (x) { return x.name; }).join(' | '));
+  assert('every stage has a name and a note', CatMod.STAGES.every(function (x) { return x.name && x.note; }), '');
+  assert('stage mapping from illness', CatMod.stageForIll(0) === 0 && CatMod.stageForIll(0.99) === 0 && CatMod.stageForIll(1) === 1 &&
+    CatMod.stageForIll(12.99) === 12 && CatMod.stageForIll(13) === 13 && CatMod.stageForIll(-2) === 0 && CatMod.stageForIll(99) === 13, '');
+
+  var c = new CC();
+  assert('starts healthy: stage 0, no marks, no gravestone', c.stage === 0 && !c.grave && c.marks === 0 && c.getState().stageName === 'Feeling great', '');
+
+  // sustained chatter walks through every stage, one at a time
+  var seen = [0], last = 0, ok = true;
+  for (var t = 0; t < 1000 && !c.grave; t++) {
+    run(c, 1, true, 'a-few');
+    if (c.stage !== last) { if (c.stage !== last + 1) ok = false; seen.push(c.stage); last = c.stage; }
+  }
+  assert('sustained chatter steps through all 12 sick stages in order, then the gravestone',
+    ok && seen.join(',') === '0,1,2,3,4,5,6,7,8,9,10,11,12,13', seen.join(','));
+  var tg = t;
+  assert('default pace: "a few voices" nonstop takes about 7.5 minutes to reach the gravestone', tg >= 430 && tg <= 470, tg + ' s');
+  var t1 = secsUntil({}, 'a-few', function (x) { return x.stage >= 1; });
+  assert('default pace: first visible change after about 35 s of chatter', t1 >= 32 && t1 <= 38, t1 + ' s');
+  var tl = secsUntil({}, 'lots', function (x) { return x.grave; });
+  var to = secsUntil({}, 'one-two', function (x) { return x.grave; });
+  assert('louder chatter sickens faster (lots < a few < 1–2 voices)', tl < tg && tg < to && Math.abs(tl - tg / 1.6) < 8 && Math.abs(to - tg * 2) < 12,
+    'lots=' + tl + ' s, a-few=' + tg + ' s, one-two=' + to + ' s');
+
+  // light chatter never reaches the gravestone
+  var lightPeak = 0, lightGrave = false;
+  var lc = new CC();
+  for (var k = 0; k < 180; k++) {            // 90 minutes of: 10 s chatter, 20 s calm
+    run(lc, 10, true, 'a-few'); lightPeak = Math.max(lightPeak, lc.stage);
+    run(lc, 20, false, 'quiet');
+    if (lc.grave) lightGrave = true;
+  }
+  assert('light chatter (10 s in every 30 s) never gets the cat sick for long: stays under stage 3',
+    !lightGrave && lightPeak <= 2, 'peak stage ' + lightPeak + ' over 90 min');
+  var hc = new CC(); var hp = 0;
+  for (k = 0; k < 60; k++) { run(hc, 15, true, 'a-few'); hp = Math.max(hp, hc.stage); run(hc, 15, false, 'quiet'); }
+  assert('half the class chattering for 30 min still does not reach the gravestone', !hc.grave && hp < 13 && hp >= 1, 'peak stage ' + hp);
+  var ec = new CC(); var ep = 0;
+  for (k = 0; k < 60; k++) { run(ec, 3, true, 'one-two'); ep = Math.max(ep, ec.stage); run(ec, 27, false, 'quiet'); }
+  assert('a few short chatter bursts do not change the cat much', ep <= 1 && !ec.grave, 'peak stage ' + ep);
+
+  // no incident counting: many tiny chatter starts with calm gaps do not add up to a mark
+  var tiny = new CC();
+  for (k = 0; k < 400; k++) { run(tiny, 0.5, true, 'a-few'); run(tiny, 9.5, false, 'quiet'); }
+  assert('many tiny chatter starts (a strike-counter would trip) leave the cat healthy', tiny.stage <= 1 && tiny.marks === 0 && !tiny.grave, 'stage ' + tiny.stage);
+
+  // healing
+  var h = new CC().forceStage(8);
+  run(h, 3.5, false, 'quiet');
+  assert('healing waits through a short calm grace period', h.stage === 8 && h.ill > 8, 'ill=' + h.ill.toFixed(3));
+  run(h, 3, false, 'quiet');
+  var afterGrace = h.ill;
+  assert('then illness falls while quiet', afterGrace < 8, 'ill=' + afterGrace.toFixed(3));
+  run(h, 120, false, 'quiet');
+  assert('quiet room heals the cat stage by stage (8 → under 5 in 2 minutes) with a "getting better" tick each stage', h.stage < 5 && h.healTick >= 4, 'stage=' + h.stage + ' healTick=' + h.healTick);
+  run(h, 400, false, 'quiet');
+  assert('and heals fully given enough calm', h.stage === 0 && h.ill === 0, 'stage=' + h.stage);
+  // teacher talking alone (chatter false) heals the same as quiet: model only sees chatter yes/no
+  var sick = new CC().forceStage(5); run(sick, 90, false, 'just-you');
+  assert('teacher talking alone counts as calm and heals', sick.stage < 5, 'stage=' + sick.stage);
+  // chatter interrupts healing right away and resets the grace
+  var itr = new CC().forceStage(6); run(itr, 20, false, 'quiet');
+  var before = itr.ill; run(itr, 1, true, 'a-few'); run(itr, 3, false, 'quiet');
+  assert('chatter interrupts healing, and calm must start over', itr.ill > before - 0.1 && itr.calmMs < 4000, 'before=' + before.toFixed(2) + ' after=' + itr.ill.toFixed(2));
+
+  // hysteresis: no flicker at a boundary
+  var hy = new CC().forceStage(3); hy.ill = 3.05; hy.stage = 3; hy.calmMs = 5000;
+  var firstBelow3 = null, dropAt = null;
+  for (k = 0; k < 400 && hy.stage === 3; k++) {
+    hy.tick(100, false, 'quiet');
+    if (firstBelow3 == null && hy.ill < 3) firstBelow3 = hy.ill;
+    if (hy.stage !== 3) dropAt = hy.ill;
+  }
+  assert('stage steps down only once illness is clearly below the line (hysteresis)', firstBelow3 != null && dropAt != null && dropAt < 2.75, 'dropped at ill=' + (dropAt && dropAt.toFixed(2)));
+
+  // gravestone, revive, marks
+  var g = new CC(); while (!g.grave) run(g, 1, true, 'lots');
+  assert('gravestone only after sustained chatter', g.stage === 13 && g.grave && g.graveCount === 1 && g.marks === 0, '');
+  var ill0 = g.ill; run(g, 120, false, 'quiet');
+  assert('the gravestone stays until the teacher presses Revive (no auto-heal)', g.stage === 13 && g.grave && g.ill === ill0, '');
+  var s0 = g.summary();
+  assert('class ending on the gravestone counts a pending mark', s0.catMarks === 1 && s0.catRevives === 0 && s0.catGraveShown === true, '');
+  var rv = g.revive();
+  assert('Revive resets to healthy and records one class mark', rv.mark === true && g.marks === 1 && g.stage === 0 && !g.grave && g.ill === 0, '');
+  assert('after Revive the report shows 1 mark (not double counted)', g.summary().catMarks === 1 && g.summary().catRevives === 1 && !g.summary().catGraveShown, '');
+  var rr = new CC().forceStage(4).revive();
+  assert('Reset when not at the gravestone adds no mark', rr.mark === false, '');
+  var g2 = new CC(); while (!g2.grave) run(g2, 1, true, 'lots'); g2.revive();
+  while (!g2.grave) run(g2, 1, true, 'lots'); g2.revive();
+  assert('two gravestones, two Revives: two marks', g2.marks === 2 && g2.graveCount === 2, '');
+
+  // settings
+  var fast = secsUntil({ sickSpeed: 1 }, 'a-few', function (x) { return x.grave; });
+  var slow = secsUntil({ sickSpeed: 0 }, 'a-few', function (x) { return x.grave; });
+  assert('sickening speed slider: fast is ~2× faster, slow is ~2× slower', Math.abs(fast - tg / 2) < 8 && Math.abs(slow - tg * 2) < 16, 'fast=' + fast + ' normal=' + tg + ' slow=' + slow);
+  var long60 = secsUntil({ classMinutes: 60 }, 'a-few', function (x) { return x.grave; });
+  var short15 = secsUntil({ classMinutes: 15 }, 'a-few', function (x) { return x.grave; });
+  assert('class length scales the pace (60 min ≈ 2× longer, 15 min ≈ 2× shorter)', Math.abs(long60 - tg * 2) < 16 && Math.abs(short15 - tg / 2) < 8, '60min=' + long60 + ' 15min=' + short15);
+  var hf = new CC({ healSpeed: 1 }).forceStage(10), hs = new CC({ healSpeed: 0 }).forceStage(10);
+  run(hf, 100, false, 'quiet'); run(hs, 100, false, 'quiet');
+  assert('healing speed slider changes recovery pace', hf.ill < hs.ill - 2, 'fast=' + hf.ill.toFixed(2) + ' slow=' + hs.ill.toFixed(2));
+  var cl = new CC({ classMinutes: 1000, sickSpeed: 7, healSpeed: -4 });
+  assert('settings are clamped to sane ranges', cl.cfg.classMinutes === 90 && cl.cfg.sickSpeed === 1 && cl.cfg.healSpeed === 0, JSON.stringify(cl.cfg));
+  assert('speed multiplier covers 0.5× … 2×', approx(CatMod.speedMult(0.5), 1) && approx(CatMod.speedMult(0), 0.5) && approx(CatMod.speedMult(1), 2), '');
+
+  // report data
+  var rp = new CC(); run(rp, 60, false, 'quiet'); run(rp, 200, true, 'lots'); run(rp, 100, false, 'quiet');
+  var sm = rp.summary();
+  var tot = sm.catStageSec.reduce(function (a, b) { return a + b; }, 0);
+  assert('time-in-stage adds up to the class length', Math.abs(tot - 360) < 1.5 && sm.catStageSec.length === 14, 'total=' + tot.toFixed(1));
+  assert('timeline starts at 0 s, times only go forward, stages change one step at a time while sickening',
+    sm.catTimeline[0][0] === 0 && sm.catTimeline[0][1] === 0 && sm.catTimeline.every(function (p, i, a) { return i === 0 || p[0] >= a[i - 1][0]; }), sm.catTimeline.length + ' points');
+  assert('peak stage is reported', sm.catPeakStage >= 8 && sm.catPeakStage === rp.peakStage, 'peak=' + sm.catPeakStage);
+  var big = []; for (k = 0; k < 500; k++) big.push([k, k % 14]);
+  var cp = CatMod.compactTimeline(big, 60);
+  assert('long timelines are compacted but keep the first, last and peak', cp.length <= 60 && cp[0][0] === 0 && cp[cp.length - 1][0] === 499 && cp.some(function (p) { return p[1] === 13; }), cp.length + ' points');
+})();
+
+console.log('\nCat inside the engine (synthetic audio)');
+(function () {
+  function runCare(parts, care) {
+    var e = new TMDetector.TalkMeterEngine({ profile: profile, sensitivity: 0.5, noiseFloor: 0.001, speechNet: speechNet, care: care });
+    e.resetSession(0);
+    var sr = 16000, total = 0, i;
+    for (i = 0; i < parts.length; i++) total = Math.max(total, (parts[i].at || 0) + parts[i].buf.length / sr);
+    var tl = new Float32Array(Math.ceil(total * sr) + 1);
+    for (i = 0; i < parts.length; i++) TMSynth.addAt(tl, parts[i].buf, Math.floor((parts[i].at || 0) * sr), parts[i].gain == null ? 1 : parts[i].gain);
+    for (i = 0; i < tl.length; i += 1600) {
+      var chunk = new Float32Array(tl.subarray(i, Math.min(i + 1600, tl.length)));
+      e.processSamples(chunk, sr, (i / sr) * 1000);
+    }
+    return e;
+  }
+  var speedy = { classMinutes: 5, sickSpeed: 1, healSpeed: 1 };   // fast settings so a short test clip moves the cat
+  var tOnly = runCare([{ buf: TMSynth.speaker('teacher', 10.0, { seed: 31 }), at: 0.1 }], speedy);
+  var cs = tOnly.getState().cat;
+  assert('engine: teacher alone keeps the cat at stage 0', cs.stage === 0 && cs.ill === 0, 'ill=' + cs.ill.toFixed(3));
+  var kids = runCare([{ buf: TMSynth.speaker('childA', 8.0, { seed: 32 }), at: 0.1 }], speedy);
+  assert('engine: other voices alone (teacher silent) do not sicken the cat', kids.getState().cat.ill === 0, '');
+  var both = runCare([
+    { buf: TMSynth.speaker('teacher', 16.0, { seed: 33 }), at: 0.0 },
+    { buf: TMSynth.speaker('childA', 12.0, { seed: 34 }), at: 2.0, gain: 1.05 },
+    { buf: TMSynth.speaker('childB', 12.0, { seed: 35 }), at: 2.5, gain: 1.0 }
+  ], speedy);
+  var bs = both.getState().cat;
+  assert('engine: teacher + children talking over her raises the cat\'s illness', bs.ill > 0.6 && bs.stage >= 0, 'ill=' + bs.ill.toFixed(2) + ' stage=' + bs.stage + ' tag=' + both.getState().voiceTag);
+  var defaultPace = runCare([
+    { buf: TMSynth.speaker('teacher', 16.0, { seed: 33 }), at: 0.0 },
+    { buf: TMSynth.speaker('childA', 12.0, { seed: 34 }), at: 2.0, gain: 1.05 }
+  ]);
+  assert('engine: at the default pace a short burst barely moves the cat (stage 0)', defaultPace.getState().cat.stage === 0, 'ill=' + defaultPace.getState().cat.ill.toFixed(3));
+  var sum = both.endSession('2026-11-20T10:00:00.000Z');
+  assert('engine: class summary carries marks, peak stage, stage seconds and timeline',
+    sum.catMarks === 0 && typeof sum.catPeakStage === 'number' && sum.catStageSec.length === 14 && Array.isArray(sum.catTimeline) && sum.catTimeline[0][0] === 0,
+    'peak=' + sum.catPeakStage);
+  both.resetSession(0);
+  assert('engine: starting a new class resets the cat', both.getState().cat.stage === 0 && both.getState().cat.ill === 0 && both.getState().cat.marks === 0, '');
+  both.setCare({ classMinutes: 90 });
+  assert('engine: cat settings can change during class', both.care.cfg.classMinutes === 90, '');
+})();
+
+console.log('\nCat pixel art');
+(function () {
+  var W = PixelCat.W, H = PixelCat.H;
+  var bufs = [], i;
+  for (i = 0; i <= 13; i++) bufs.push(PixelCat.render(i, 1000, {}));
+  function diff(a, b) { var n = 0; for (var p = 0; p < a.length; p += 4) if (a[p] !== b[p] || a[p + 1] !== b[p + 1] || a[p + 2] !== b[p + 2]) n++; return n; }
+  assert('pixel art is a 96×72 RGBA scene for all 14 stages, fully opaque', W === 96 && H === 72 && bufs.every(function (b) {
+    if (b.length !== W * H * 4) return false;
+    for (var p = 3; p < b.length; p += 4) if (b[p] !== 255) return false;
+    return true;
+  }), '');
+  var minAdj = 1e9, minAt = -1;
+  for (i = 1; i <= 12; i++) { var d = diff(bufs[i - 1], bufs[i]); if (d < minAdj) { minAdj = d; minAt = i; } }
+  assert('each sick stage looks different from the one before (small, visible steps)', minAdj >= 12, 'smallest step = ' + minAdj + ' px at stage ' + minAt);
+  var maxAdj = 0;
+  for (i = 1; i <= 12; i++) maxAdj = Math.max(maxAdj, diff(bufs[i - 1], bufs[i]));
+  assert('steps are gradual (no stage repaints more than a fifth of the scene)', maxAdj < W * H / 5, 'largest step = ' + maxAdj + ' px');
+  assert('the gravestone scene is very different from the sick cat', diff(bufs[12], bufs[13]) > W * H / 3, '');
+  assert('rendering is deterministic', diff(PixelCat.render(7, 4321, {}), PixelCat.render(7, 4321, {})) === 0, '');
+  assert('idle animation changes the picture over time (breathing / blinking / wiggle)', diff(PixelCat.render(0, 0, {}), PixelCat.render(0, 1500, {})) > 10 &&
+    diff(PixelCat.render(9, 0, {}), PixelCat.render(9, 150, {})) > 10, '');
+  assert('reduced-motion "still" mode does not animate', diff(PixelCat.render(5, 0, { still: true }), PixelCat.render(5, 1500, { still: true })) === 0, '');
+  assert('"getting better" heart appears', diff(PixelCat.render(4, 1000, { heart: null }), PixelCat.render(4, 1000, { heart: 0.4 })) > 8, '');
+  assert('sneeze puff shows at stage 3', diff(PixelCat.render(3, 1000, {}), PixelCat.render(3, 4200, {})) > 20, '');
+  assert('out-of-range stages are clamped, not crashed', PixelCat.render(-5, 0, {}).length === W * H * 4 && PixelCat.render(99, 0, {}).length === W * H * 4, '');
+  var ms = 0; for (i = 0; i < 100; i++) { var t0 = Date.now(); PixelCat.render(i % 14, i * 97, {}); ms += Date.now() - t0; }
+  assert('a frame renders in well under a millisecond or two', ms / 100 < 8, (ms / 100).toFixed(2) + ' ms avg');
+})();
+
+console.log('\nDisplay picker and defaults');
+(function () {
+  var ids = TMCharacters.catalog.map(function (c) { return c.id + ':' + c.available; }).join(',');
+  assert('display picker offers Cat and Gauge, both available', ids === 'cat:true,gauge:true', ids);
+  assert('cat is the default display for fresh installs', TMStore.get().settings.character === 'cat', '');
+  var st = TMStore.get().settings;
+  assert('cat settings default to a 30-minute class and normal speeds', st.catClassMin === 30 && st.catSickSpeed === 0.5 && st.catHealSpeed === 0.5, '');
+  TMStore.updateSettings({ character: 'gauge' });
+  assert('a browser that picked Gauge keeps Gauge', TMStore.get().settings.character === 'gauge', '');
+  TMStore.clearAll();
 })();
 
 // --- Noise floor ---

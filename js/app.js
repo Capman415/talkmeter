@@ -1,4 +1,4 @@
-/* Talk Meter v0.3 — UI, mic, enrollment, SpeechNet gate, live session. Audio never leaves the page. */
+/* Talk Meter v0.4 — UI, mic, enrollment, SpeechNet gate, live session. Audio never leaves the page. */
 (function () {
   'use strict';
 
@@ -54,7 +54,7 @@
     var data = TMStore.load();
     var size = data.settings.size || 'compact';
     var pos = data.settings.position || 'bottom-right';
-    var character = TMCharacters.isAvailable(data.settings.character) ? data.settings.character : 'gauge';
+    var character = TMCharacters.isAvailable(data.settings.character) ? data.settings.character : 'cat';
     var hideHear = data.settings.showHear === false;
     document.body.className = 'screen-' + state.screen + ' size-' + size + ' pos-' + pos + (hideHear ? ' hide-hear' : '');
     document.body.setAttribute('data-character', character);
@@ -77,9 +77,112 @@
       opt.value = c.id;
       opt.textContent = c.label;
       opt.disabled = !c.available;
-      if (c.id === (data.settings.character || 'gauge')) opt.selected = true;
+      if (c.id === (data.settings.character || 'cat')) opt.selected = true;
       sel.appendChild(opt);
     });
+  }
+
+  function speedLabel(v) {
+    if (v < 0.2) return 'Much slower';
+    if (v < 0.4) return 'Slower';
+    if (v <= 0.6) return 'Normal';
+    if (v <= 0.8) return 'Faster';
+    return 'Much faster';
+  }
+
+  function careOpts(settings) {
+    settings = settings || TMStore.load().settings;
+    return {
+      classMinutes: settings.catClassMin == null ? 30 : settings.catClassMin,
+      sickSpeed: settings.catSickSpeed == null ? 0.5 : settings.catSickSpeed,
+      healSpeed: settings.catHealSpeed == null ? 0.5 : settings.catHealSpeed
+    };
+  }
+
+  function updateCareLabels() {
+    var st = TMStore.load().settings;
+    var o = careOpts(st);
+    $('cat-class-min').value = String(o.classMinutes);
+    $('cat-class-min-label').textContent = o.classMinutes + ' min';
+    $('cat-sick').value = String(Math.round(o.sickSpeed * 100));
+    $('cat-sick-label').textContent = speedLabel(o.sickSpeed);
+    $('cat-heal').value = String(Math.round(o.healSpeed * 100));
+    $('cat-heal-label').textContent = speedLabel(o.healSpeed);
+  }
+
+  function reviveCat() {
+    if (!state.engine) return;
+    state.engine.reviveCat();
+    paintLive(state.engine.getState());
+  }
+
+  function stageColor(n) {
+    if (n >= 13) return '#6b7c8a';
+    var f = Math.max(0, Math.min(12, n)) / 12;
+    var hue = Math.round(150 - f * 150);
+    return 'hsl(' + hue + ',70%,52%)';
+  }
+
+  function fmtMS(sec) {
+    var m = Math.floor(sec / 60), r = Math.round(sec % 60);
+    if (r === 60) { m += 1; r = 0; }
+    return m + ':' + (r < 10 ? '0' : '') + r;
+  }
+
+  function renderCatReport(summary) {
+    var box = $('cat-report');
+    if (!box) return;
+    if (!summary || !summary.catShown) { box.hidden = true; return; }
+    box.hidden = false;
+    var names = CatCare.STAGES;
+    var marks = summary.catMarks || 0;
+    var peak = summary.catPeakStage || 0;
+    var hero = $('cat-report-hero');
+    var line1 = '<div class="cat-marks-big"><span>' + marks + '</span> class mark' + (marks === 1 ? '' : 's') + '</div>';
+    var line2;
+    if (peak >= 13) line2 = 'The cat needed a full rest ' + (marks === 1 ? 'once' : marks + ' times') + '. A fresh start each time.';
+    else if (peak === 0) line2 = 'The cat felt great the whole class.';
+    else line2 = 'The cat’s hardest moment was stage ' + peak + ' of 12: ' + names[peak].name + '.';
+    hero.innerHTML = line1 + '<div class="status-line">' + line2 + '</div>';
+
+    // Timeline strip: worst stage in each slice of the class
+    var strip = $('cat-timeline');
+    strip.innerHTML = '';
+    var dur = Math.max(1, summary.durationSec || 1);
+    var tl = (summary.catTimeline && summary.catTimeline.length) ? summary.catTimeline : [[0, 0]];
+    var N = 60;
+    for (var b = 0; b < N; b++) {
+      var t0 = dur * b / N, t1 = dur * (b + 1) / N;
+      var cur = 0, i;
+      for (i = 0; i < tl.length; i++) { if (tl[i][0] <= t0) cur = tl[i][1]; else break; }
+      var worst = cur;
+      for (i = 0; i < tl.length; i++) { if (tl[i][0] > t0 && tl[i][0] < t1 && tl[i][1] > worst) worst = tl[i][1]; }
+      var bar = document.createElement('i');
+      bar.style.height = Math.max(6, worst / 13 * 100) + '%';
+      bar.style.background = stageColor(worst);
+      bar.title = fmtMS(t0) + ' · stage ' + worst;
+      strip.appendChild(bar);
+    }
+    $('cat-tl-end').textContent = fmtMS(dur);
+
+    // Time in each stage
+    var sec = summary.catStageSec || [];
+    var maxSec = 1, k;
+    for (k = 0; k < sec.length; k++) if (sec[k] > maxSec) maxSec = sec[k];
+    var list = $('cat-stage-times');
+    list.innerHTML = '';
+    for (k = 0; k < sec.length; k++) {
+      if (!(sec[k] >= 1)) continue;
+      var row = document.createElement('div');
+      row.className = 'cst-row';
+      row.innerHTML = '<span class="cst-n">' + (k >= 13 ? '✝' : k) + '</span><span class="cst-name">' + names[k].name +
+        '</span><span class="cst-bar"><i style="width:' + Math.max(3, sec[k] / maxSec * 100) + '%;background:' + stageColor(k) + '"></i></span><span class="cst-t">' + fmtMS(sec[k]) + '</span>';
+      list.appendChild(row);
+    }
+  }
+
+  function applyCareToEngine() {
+    if (state.engine && state.engine.setCare) state.engine.setCare(careOpts());
   }
 
   function updateEnrollPill() {
@@ -350,13 +453,15 @@
       setStatus('setup-status', 'Record your voice first.', true);
       return;
     }
+    state.catShown = TMCharacters.isAvailable(data.settings.character) ? data.settings.character === 'cat' : true;
     if (state.demo) {
       state.engine = new TMDetector.TalkMeterEngine({
         profile: data.profile,
         sensitivity: data.settings.sensitivity,
         noiseFloor: data.settings.noiseFloor || 0.002,
         speechNet: state.speechNet,
-        speechTh: data.settings.roomSpeechTh
+        speechTh: data.settings.roomSpeechTh,
+        care: careOpts(data.settings)
       });
       state.engine.resetSession(0);
       showScreen('live');
@@ -371,7 +476,8 @@
         sensitivity: data.settings.sensitivity,
         noiseFloor: data.settings.noiseFloor || 0.002,
         speechNet: state.speechNet,
-        speechTh: data.settings.roomSpeechTh
+        speechTh: data.settings.roomSpeechTh,
+        care: careOpts(data.settings)
       });
       state.sessionOrigin = performance.now();
       state.engine.resetSession(0);
@@ -393,6 +499,7 @@
     if (state.engine) summary = state.engine.endSession();
     else summary = TMDetector.formatSummary ? { text: TMDetector.formatSummary({ chatterStarts: 0 }), chatterStarts: 0, durationSec: 0 } : { text: '', chatterStarts: 0 };
     closeCapture();
+    if (summary) summary.catShown = !!state.catShown;
     if (summary && !state.demo) TMStore.addHistory(summary);
     state.lastSummary = summary;
     renderSummary(summary, TMStore.load().history);
@@ -412,6 +519,7 @@
       'You were talking about ' + Math.round((summary && summary.teacherTalkSec) || 0) + ' s'
     ];
     d.innerHTML = parts.map(function (p) { return '<div class="status-line">' + p + '</div>'; }).join('');
+    renderCatReport(summary);
 
     var rows = history || [];
     var tb = $('hist-table').querySelector('tbody');
@@ -428,7 +536,8 @@
       var mm = Math.floor((r.durationSec || 0) / 60);
       var ss = Math.round((r.durationSec || 0) % 60);
       var ssT = (ss < 10 ? '0' : '') + ss;
-      tr.innerHTML = '<td>' + when + '</td><td>' + r.chatterStarts + '</td><td>' + delay + '</td><td>' + mm + ':' + ssT + '</td>';
+      var mk = r.catShown ? String(r.catMarks || 0) : '—';
+      tr.innerHTML = '<td>' + when + '</td><td>' + r.chatterStarts + '</td><td>' + delay + '</td><td>' + mm + ':' + ssT + '</td><td>' + mk + '</td>';
       tb.appendChild(tr);
       var i = document.createElement('i');
       i.style.height = (Math.max(4, (r.chatterStarts / max) * 64)) + 'px';
@@ -437,7 +546,7 @@
     });
     if (!rows.length) {
       var tr = document.createElement('tr');
-      tr.innerHTML = '<td colspan="4">No saved classes yet.</td>';
+      tr.innerHTML = '<td colspan="5">No saved classes yet.</td>';
       tb.appendChild(tr);
     }
   }
@@ -506,12 +615,25 @@
     $('character-select').addEventListener('change', function () {
       var id = $('character-select').value;
       if (!TMCharacters.isAvailable(id)) {
-        $('character-select').value = 'gauge';
+        $('character-select').value = 'cat';
         return;
       }
       TMStore.updateSettings({ character: id });
       applyChrome();
     });
+    function onCare() {
+      TMStore.updateSettings({
+        catClassMin: +$('cat-class-min').value,
+        catSickSpeed: $('cat-sick').value / 100,
+        catHealSpeed: $('cat-heal').value / 100
+      });
+      updateCareLabels();
+      applyCareToEngine();
+    }
+    $('cat-class-min').addEventListener('input', onCare);
+    $('cat-sick').addEventListener('input', onCare);
+    $('cat-heal').addEventListener('input', onCare);
+    TMCharacters.setHandlers({ revive: reviveCat, reset: reviveCat });
     $('btn-start').addEventListener('click', startClass);
     $('btn-end').addEventListener('click', endClass);
     $('btn-new-class').addEventListener('click', startClass);
@@ -607,7 +729,7 @@
     if (name === 'compact-quiet') {
       bd.hidden = false;
       bd.className = 'board';
-      TMStore.updateSettings({ size: 'compact', position: 'bottom-right' });
+      TMStore.updateSettings({ size: 'compact', position: 'bottom-right', character: 'gauge' });
       showScreen('live');
       paintLive(live);
       return;
@@ -615,7 +737,7 @@
     if (name === 'compact-few') {
       bd.hidden = false;
       bd.className = 'board';
-      TMStore.updateSettings({ size: 'compact', position: 'bottom-right' });
+      TMStore.updateSettings({ size: 'compact', position: 'bottom-right', character: 'gauge' });
       showScreen('live');
       paintLive({
         gauge: 0.58, peakGauge: 0.58, teacherActive: true, chatterActive: true,
@@ -628,7 +750,7 @@
     if (name === 'compact-lots') {
       bd.hidden = false;
       bd.className = 'board';
-      TMStore.updateSettings({ size: 'compact', position: 'bottom-right' });
+      TMStore.updateSettings({ size: 'compact', position: 'bottom-right', character: 'gauge' });
       showScreen('live');
       paintLive({
         gauge: 0.92, peakGauge: 0.92, teacherActive: true, chatterActive: true,
@@ -641,7 +763,7 @@
     if (name === 'compact-music') {
       bd.hidden = false;
       bd.className = 'board';
-      TMStore.updateSettings({ size: 'compact', position: 'bottom-right', showHear: true });
+      TMStore.updateSettings({ size: 'compact', position: 'bottom-right', showHear: true, character: 'gauge' });
       showScreen('live');
       paintLive({
         gauge: 0, peakGauge: 0, teacherActive: true, chatterActive: false,
@@ -654,7 +776,7 @@
     if (name === 'compact-clapping') {
       bd.hidden = false;
       bd.className = 'board';
-      TMStore.updateSettings({ size: 'compact', position: 'bottom-right', showHear: true });
+      TMStore.updateSettings({ size: 'compact', position: 'bottom-right', showHear: true, character: 'gauge' });
       showScreen('live');
       paintLive({
         gauge: 0, peakGauge: 0, teacherActive: true, chatterActive: false,
@@ -664,7 +786,103 @@
       });
       return;
     }
+    // ---- v0.4 cat fixtures (offline renders; the cat numbers come from the real CatCare model) ----
+    var careO = { classMinutes: 30, sickSpeed: 0.5, healSpeed: 0.5 };
+    function catLive(stage, extra) {
+      var n = CatCare.STAGES[stage];
+      var cs = {
+        ill: stage, stage: stage, stageName: n.name, grave: stage === 13, marks: 0, pendingMark: stage === 13 ? 1 : 0,
+        graveCount: stage === 13 ? 1 : 0, resets: 0, healTick: 0, sickTick: stage, peakStage: stage, sec: 0
+      };
+      var chat = stage >= 1 && stage !== 13;
+      var o = {
+        gauge: Math.min(1, stage / 12), peakGauge: Math.min(1, stage / 12),
+        teacherActive: true, chatterActive: chat,
+        chatterStarts: Math.min(9, 1 + Math.floor(stage / 2)), delays: [7, 8, 6], usualDelaySec: 7,
+        voiceLabel: stage > 8 ? 'lots' : (stage > 3 ? 'a few' : '1–2 voices'),
+        voiceTag: stage > 8 ? 'lots' : (stage > 3 ? 'a-few' : 'one-two'),
+        status: chat ? 'chatter' : 'teacher',
+        speechHeard: 'Voices', speechLabel: 'speech', speechGate: chat, cat: cs
+      };
+      if (extra) { for (var k in extra) o.cat[k] = extra[k]; }
+      return o;
+    }
+    function boardShot(size, pos) {
+      bd.hidden = false;
+      bd.className = 'board';
+      TMStore.updateSettings({ size: size || 'compact', position: pos || 'bottom-right', character: 'cat', showHear: true });
+      applyChrome();
+      showScreen('live');
+    }
+    var mc = /^cat-compact-(\d+)$/.exec(name);
+    if (mc) {
+      boardShot('compact');
+      paintLive(catLive(Math.min(13, +mc[1])));
+      return;
+    }
+    if (name === 'cat-sheet') {
+      document.body.className = 'screen-sheet';
+      var sh = document.createElement('div');
+      sh.id = 'shot-sheet';
+      sh.innerHTML = '<h1>Talk Meter v0.4 — the cat, stage by stage</h1><p>Original pixel art, 96×72 scaled ×2. Offline fixture render (frames at fixed moments in the idle animation).</p><div class="sheet-grid"></div>';
+      document.body.appendChild(sh);
+      var grid = sh.querySelector('.sheet-grid');
+      for (var g = 0; g <= 13; g++) {
+        var tile = document.createElement('div');
+        tile.className = 'sheet-tile';
+        var cv = document.createElement('canvas');
+        cv.width = 96; cv.height = 72;
+        PixelCat.draw(cv.getContext('2d'), g, g === 3 ? 4200 : 1000, {});
+        var cap = document.createElement('div');
+        cap.className = 'sheet-cap';
+        cap.innerHTML = '<b>' + (g === 13 ? 'Grave' : g) + '</b> ' + CatCare.STAGES[g].name + '<small>' + CatCare.STAGES[g].note + '</small>';
+        tile.appendChild(cv); tile.appendChild(cap);
+        grid.appendChild(tile);
+      }
+      return;
+    }
+    if (name === 'cat-grave') {
+      boardShot('compact');
+      paintLive(catLive(13));
+      return;
+    }
+    if (name === 'cat-revived') {
+      boardShot('compact');
+      paintLive(catLive(13));
+      paintLive(catLive(0, { marks: 1, graveCount: 1, peakStage: 13 }));
+      return;
+    }
+    if (name === 'cat-healing') {
+      boardShot('compact');
+      paintLive(catLive(6, { healTick: 0 }));
+      var heal = catLive(5, { healTick: 1, peakStage: 6 });
+      heal.chatterActive = false; heal.status = 'teacher'; heal.voiceLabel = 'just you'; heal.voiceTag = 'just-you';
+      paintLive(heal);
+      return;
+    }
+    if (name === 'cat-full') {
+      boardShot('full');
+      paintLive(catLive(8));
+      return;
+    }
+    if (name === 'cat-medium') {
+      boardShot('medium');
+      paintLive(catLive(9));
+      return;
+    }
     if (name === 'summary') {
+      // Simulate a rough class with the real model: a loud stretch, a gravestone + revive, then calm
+      var cc = new CatCare.CatCare(careO);
+      var plan = [[0, 120, false, 'quiet'], [120, 520, true, 'lots'], [520, 560, false, 'quiet'], [560, 760, false, 'quiet'],
+        [760, 940, true, 'a-few'], [940, 1180, false, 'quiet'], [1180, 1300, true, 'one-two'], [1300, 1800, false, 'quiet']];
+      var gt;
+      for (gt = 0; gt < 1800; gt += 0.1) {
+        var seg = null;
+        for (var q = 0; q < plan.length; q++) if (gt >= plan[q][0] && gt < plan[q][1]) { seg = plan[q]; break; }
+        cc.tick(100, seg ? seg[2] : false, seg ? seg[3] : 'quiet');
+        if (cc.grave && gt > 540) cc.revive();   // teacher presses Revive after the stretch
+      }
+      var csum = cc.summary();
       var summary = {
         durationSec: 1800,
         chatterStarts: 9,
@@ -674,16 +892,22 @@
         peakLevel: 'lots',
         teacherTalkSec: 612,
         endedAt: '2026-11-18T13:30:00.000Z',
+        catShown: true,
         text: TMDetector.formatSummary({ chatterStarts: 9, usualDelaySec: 8 })
       };
+      for (var ck in csum) summary[ck] = csum[ck];
+      var hist2 = hist.concat([]);
+      hist2[0].catShown = true; hist2[0].catMarks = 1;
+      hist2[1].catShown = true; hist2[1].catMarks = 2;
+      hist2[2].catShown = true; hist2[2].catMarks = 0;
       state.lastSummary = summary;
-      renderSummary(summary, hist.concat([summary]));
+      renderSummary(summary, hist2.concat([summary]));
       showScreen('summary');
     }
   }
 
   function loadSpeechNet() {
-    return fetch('assets/speechnet.json?v=0.3.0', { cache: 'no-store' }).then(function (r) {
+    return fetch('assets/speechnet.json?v=0.4.0', { cache: 'no-store' }).then(function (r) {
       if (!r.ok) throw new Error('SpeechNet missing');
       return r.json();
     }).then(function (M) {
@@ -703,13 +927,17 @@
     fillCharacterSelect();
     updateEnrollPill();
     updateSensLabels();
+    updateCareLabels();
     applyChrome();
     bind();
     loadSpeechNet();
     listMics().catch(function () {});
     var params = new URLSearchParams(location.search);
     var shot = params.get('shot');
-    if (shot) applyShot(shot);
+    if (shot) {
+      window.__tm = { state: state, paintLive: paintLive };   // review/test hook, only in ?shot= demo mode
+      applyShot(shot);
+    }
     var saved = TMStore.load().settings;
     if (saved.calibratedAt && !shot) setStatus('cal-status', 'Room noise was calibrated earlier on this browser.');
     if (saved.roomLearnedAt && !shot) {

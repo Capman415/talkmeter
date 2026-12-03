@@ -1,8 +1,10 @@
-# Talk Meter v0.3
+# Talk Meter v0.4
 
 A small classroom web app for Christopher Parsons (Steady Bots / Benton Grade School). Park it in a corner of the Smartboard. While you are talking, it watches for *other* voices and fills a riveted meter. At the end of class it reports how many times chatter started and how quickly it usually began.
 
-v0.3 retrains **SpeechNet** on more openly licensed speech, music (including vocals), and noise, and adds an optional **Learn my room** 30-second setup step that stores only numeric thresholds. The meter is still meant to move only for human voices — children and adults — not claps, chairs, music, or other room noise. A later phase can swap in a cartoon cat that gets sicker as chatter builds, with a hospital bed, a kid-appropriate gravestone “class mark,” and a revive button. The code already has a character hook for that swap; the shipped view is still the meter gauge.
+v0.4 adds a **cat display**: a pixel-art cat in a cozy hospital bed with a thermometer in its mouth. It gets a little sicker, stage by stage, as chatter builds up over time, and it recovers when the room is calm. There are 12 sick stages, so it is not a three-strikes meter. If chatter keeps going for a long stretch, a gentle gravestone appears; you press **Revive** and that records a *class mark* for the report. The gravestone is a rare catalyst for a reset, not a goal. The riveted **Gauge** is still there as the other display option (setup → *Meter display*).
+
+v0.3 retrained **SpeechNet** on more openly licensed speech, music (including vocals), and noise, and added **Learn my room**. The meter is meant to move only for human voices (children and adults), not claps, chairs, music, or other room noise.
 
 ## Privacy
 
@@ -47,13 +49,25 @@ On the **same frozen FSD50K held-out set** as v0.2, the published majority-vote 
 
 A full YAMNet (or similar) model was considered as a live classifier, the way the clap research used YAMNet as an *offline teacher*. For the Smartboard we ship the tiny student, like ClapNet, instead of a multi-megabyte TensorFlow.js model.
 
+## The cat (v0.4)
+
+Details are in `docs/cat_v0.4.md`. In short:
+
+- **Pixel art**, original, drawn in code (`js/pixelcat.js`, 96×72 pixels, scaled in whole-number steps with `image-rendering: pixelated`). Works in the compact corner window and in full screen. Idle animation: breathing, blinking, a wiggling thermometer, a heart monitor that beeps faster as the cat gets sicker, an occasional sneeze. It respects the browser’s reduced-motion setting.
+- **12 sick stages** (sniffly → warm → achoo → sweaty → drooping ears → sleepy → flushed → a bit green → shivery → very droopy → needs lots of rest → really needs quiet), then the gravestone. Each stage is one small visible change; the thermometer’s mercury rises one notch per stage and shifts from green to red.
+- **Progress is chatter-seconds, weighted by how many voices** (1–2 voices ×0.5, a few ×1.0, lots ×1.6), scaled by a **class length** setting. At the default 30-minute class, nonstop “a few voices” chatter moves the cat one stage about every 35 seconds, and reaches the gravestone after about 7½ minutes. Short bursts barely register, and counting how many times chatter *starts* does not matter.
+- **Healing:** once chatter has stopped for about 4 seconds (quiet, or just you talking), the cat recovers, about one stage every 28 seconds, and a small “getting better!” heart floats up when a stage is recovered.
+- **Revive** (at the gravestone) puts the cat back to healthy and records one **class mark**. **Reset cat** makes it healthy without a mark. If class ends while the gravestone is still showing, the report counts that as one mark.
+- **Settings:** class length (5–90 min), how fast it gets sick, how fast it gets better.
+- The **class report and CSV** show class marks, the cat’s hardest stage, a timeline strip, and time spent in each stage. They appear only if the cat display was used that class.
+
 ## What the app can do
 
 
 - Voice-activity detection and a simple teacher fingerprint (averaged MFCCs, plus short vowel snapshots).
 - The gauge rises only when you are talking *and* additional non-teacher speech is present (including overlap).
 - Rough voice-count labels: **1–2 voices**, **a few**, **lots**. These are honest estimates, labeled as such — not a headcount.
-- Chatter-start count, and the time from when you begin talking until chatter starts. End-of-class line, for example: “Chatter started 9 times, usually about 8 seconds after you began.”
+- Chatter-start count (still reported, but the cat does not use it), and the time from when you begin talking until chatter starts. End-of-class line, for example: “Chatter started 9 times, usually about 8 seconds after you began.”
 - Sensitivity slider, a 3-second room-noise calibrate, and an optional 30-second **Learn my room** step (numbers only).
 - Best-effort ignoring of steady tones and simple held-chord loops (Smartboard music). This is not perfect.
 
@@ -66,6 +80,7 @@ These were checked with **synthetic** speech-like signals and tones on this comp
 - The 3-level voice count is rough and can under- or over-estimate a busy class.
 - SpeechNet reduces false chatter from claps, tones, and many non-voice noises, but it is not perfect. Music with vocals, very short interjections, overlapping classroom noise, and laughter can still be confused. Turn board music down when you can, and use the “what I hear” label while you tune sensitivity.
 - Pitch tracking can jump octaves on some voices; timbre matching is trusted more than pitch when the fingerprint is close.
+- The cat’s pace (35 s per stage, 7½ min to the gravestone at the default) is a starting point chosen on paper and checked on synthetic audio. It needs tuning in a real class with the class-length and speed sliders.
 - Previews and screenshots are offline fixture renders, not live classroom captures.
 
 ## Tests
@@ -76,12 +91,4 @@ Synthetic tests (no microphone) live in `tests/run.js`, including SpeechNet chec
 node tests/run.js
 ```
 
-`node tests/run.js` currently reports 37 passing synthetic checks. They cover enrollment vs a different synthetic speaker, SpeechNet speech vs sine/music/clicks, Learn-my-room threshold math (no audio stored), teacher-alone (no false chatter), overlap chatter and delay, two separate starts, child-only (no count when you are silent), steady-tone, chord-loop and click rejection under the teacher, summary wording, and storage that never keeps audio.
-
-## Publishing
-
-v0.1 is already live. Do **not** push or publish v0.2 or v0.3 until Christopher explicitly approves that release.
-
-## License notes
-
-Lilita One and Rammetto One are under the SIL Open Font License 1.1 (see `assets/fonts/README.md`).
+`node tests/run.js` currently reports 97 passing synthetic checks. The first 37 cover enrollment vs a different synthetic speaker, SpeechNet speech vs sine/music/clicks, Learn-my-room threshold math (no audio stored), teacher-alone (no false chatter), overlap chatter and delay, two separate starts, child-only, steady-tone, chord-loop and click rejection under the teacher, summary wording, and storage that never keeps audio. The cat adds 60 more: stage mapping and ordering, pace, healing and the calm grace period, hysteresis, the gravestone freezing until Revive, marks (including a pending mark at class end), light chatter never reaching the gravestone, settings scaling, timeline and time-in-stage, the engine driving the cat from synthetic teacher/children audio, pixel renders of all 14 stages (distinct, gradual, deterministic, animated), the CSV columns, and the Gauge/Cat display defaults.
