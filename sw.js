@@ -1,5 +1,5 @@
 /* Talk Meter service worker — caches the app so it keeps working offline after the first load. */
-var CACHE = 'talkmeter-v0.4.0';
+var CACHE = 'talkmeter-v0.4.1';
 var ASSETS = [
   './',
   './index.html',

@@ -669,3 +669,10 @@ body.screen-sheet main, body.screen-sheet #backdrop { display: none !important; 
 .sheet-cap { margin-top: 8px; font-size: 15px; color: var(--cream); line-height: 1.2; }
 .sheet-cap b { color: var(--gold); margin-right: 4px; }
 .sheet-cap small { display: block; font-family: 'Trebuchet MS', Verdana, sans-serif; letter-spacing: 0; font-size: 11px; color: #efe4c9aa; margin-top: 3px; }
+
+/* —— Cat phase colors (readable from the back of the room) —— */
+.cat-art[data-cat-phase="outside"] .cat-name { color: #9cf08a; text-shadow: 0 2px 0 #1d5a28; }
+.cat-art[data-cat-phase="waiting"] .cat-name { color: #e4ee6a; text-shadow: 0 2px 0 #5a6012; }
+.cat-art[data-cat-phase="bed"] .cat-name { color: #ffb36a; text-shadow: 0 2px 0 #6a2e10; }
+.cat-art[data-cat-phase="grave"] .cat-name { color: #b8c4d6; text-shadow: 0 2px 0 #1b1a2e; }
+.cat-art[data-cat-phase="grave"] .cat-frame { outline-color: #7d86a8; }

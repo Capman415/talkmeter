@@ -33,7 +33,7 @@ function assert(name, cond, detail) {
   }
 }
 
-console.log('\nTalk Meter v0.4 tests (synthetic audio + SpeechNet + cat care)\n');
+console.log('\nTalk Meter v0.4.1 tests (synthetic audio + SpeechNet + cat care)\n');
 
 // --- Features ---
 console.log('Features');
@@ -368,12 +368,15 @@ console.log('\nCat care model');
 
   assert('stage list: healthy, 12 sick stages, gravestone', CatMod.STAGES.length === 14 && CatMod.N_SICK === 12 && CatMod.GRAVE === 13 &&
     CatMod.STAGES[13].name.indexOf('Oh no') === 0, CatMod.STAGES.map(function (x) { return x.name; }).join(' | '));
+  assert('phases: outside 0–3, waiting room 4–7, hospital bed 8–12, grave 13',
+    CatMod.STAGES.map(function (x) { return x.phase; }).join(',') ===
+    'outside,outside,outside,outside,waiting,waiting,waiting,waiting,bed,bed,bed,bed,bed,grave', '');
   assert('every stage has a name and a note', CatMod.STAGES.every(function (x) { return x.name && x.note; }), '');
   assert('stage mapping from illness', CatMod.stageForIll(0) === 0 && CatMod.stageForIll(0.99) === 0 && CatMod.stageForIll(1) === 1 &&
     CatMod.stageForIll(12.99) === 12 && CatMod.stageForIll(13) === 13 && CatMod.stageForIll(-2) === 0 && CatMod.stageForIll(99) === 13, '');
 
   var c = new CC();
-  assert('starts healthy: stage 0, no marks, no gravestone', c.stage === 0 && !c.grave && c.marks === 0 && c.getState().stageName === 'Feeling great', '');
+  assert('starts healthy: stage 0, no marks, no gravestone', c.stage === 0 && !c.grave && c.marks === 0 && c.getState().stageName === 'Feeling great!' && c.getState().phase === 'outside', '');
 
   // sustained chatter walks through every stage, one at a time
   var seen = [0], last = 0, ok = true;
@@ -534,7 +537,8 @@ console.log('\nCat pixel art');
   var W = PixelCat.W, H = PixelCat.H;
   var bufs = [], i;
   for (i = 0; i <= 13; i++) bufs.push(PixelCat.render(i, 1000, {}));
-  function diff(a, b) { var n = 0; for (var p = 0; p < a.length; p += 4) if (a[p] !== b[p] || a[p + 1] !== b[p + 1] || a[p + 2] !== b[p + 2]) n++; return n; }
+  // counts pixels that change visibly (sum of channel differences over 24), so the faint mood dimming doesn't count
+  function diff(a, b, thr) { var n = 0; thr = thr || 24; for (var p = 0; p < a.length; p += 4) if (Math.abs(a[p] - b[p]) + Math.abs(a[p + 1] - b[p + 1]) + Math.abs(a[p + 2] - b[p + 2]) > thr) n++; return n; }
   assert('pixel art is a 96×72 RGBA scene for all 14 stages, fully opaque', W === 96 && H === 72 && bufs.every(function (b) {
     if (b.length !== W * H * 4) return false;
     for (var p = 3; p < b.length; p += 4) if (b[p] !== 255) return false;
@@ -542,17 +546,50 @@ console.log('\nCat pixel art');
   }), '');
   var minAdj = 1e9, minAt = -1;
   for (i = 1; i <= 12; i++) { var d = diff(bufs[i - 1], bufs[i]); if (d < minAdj) { minAdj = d; minAt = i; } }
-  assert('each sick stage looks different from the one before (small, visible steps)', minAdj >= 12, 'smallest step = ' + minAdj + ' px at stage ' + minAt);
-  var maxAdj = 0;
-  for (i = 1; i <= 12; i++) maxAdj = Math.max(maxAdj, diff(bufs[i - 1], bufs[i]));
-  assert('steps are gradual (no stage repaints more than a fifth of the scene)', maxAdj < W * H / 5, 'largest step = ' + maxAdj + ' px');
+  assert('each sick stage looks different from the one before (every step visible)', minAdj >= 12, 'smallest step = ' + minAdj + ' px at stage ' + minAt);
+  var maxBed = 0;
+  for (i = 9; i <= 12; i++) maxBed = Math.max(maxBed, diff(bufs[i - 1], bufs[i], 70));
+  assert('within the hospital phase the steps are gradual (strong local changes stay under a fifth of the scene; the room also dims a little each step)', maxBed < W * H / 5, 'largest bed step = ' + maxBed + ' px');
+  assert('phase changes are dramatic: outside → waiting room, waiting room → bed, bed → headstone each repaint over a third of the scene',
+    diff(bufs[3], bufs[4]) > W * H / 3 && diff(bufs[7], bufs[8]) > W * H / 3 && diff(bufs[12], bufs[13]) > W * H / 3,
+    [diff(bufs[3], bufs[4]), diff(bufs[7], bufs[8]), diff(bufs[12], bufs[13])].join(' / ') + ' px');
+  function avg(buf, y0, y1) {
+    var r = 0, g = 0, bl = 0, n = 0;
+    for (var yy = y0; yy < y1; yy++) for (var xx = 0; xx < W; xx++) { var p = (yy * W + xx) * 4; r += buf[p]; g += buf[p + 1]; bl += buf[p + 2]; n++; }
+    return [r / n, g / n, bl / n];
+  }
+  var skyOut = avg(bufs[0], 0, 8), wallWait = avg(bufs[5], 0, 4), wallBed = avg(bufs[9], 0, 4), skyGrave = avg(bufs[13], 0, 8);
+  function dist(a, b2) { return Math.abs(a[0] - b2[0]) + Math.abs(a[1] - b2[1]) + Math.abs(a[2] - b2[2]); }
+  assert('each phase has its own strong background color (readable from far away)',
+    dist(skyOut, wallWait) > 120 && dist(wallWait, wallBed) > 40 && dist(wallBed, skyGrave) > 200 && skyOut[2] > skyOut[0] + 60 && skyGrave[0] < 70 && skyGrave[2] < 110,
+    'sky=' + skyOut.map(Math.round) + ' wait=' + wallWait.map(Math.round) + ' bed=' + wallBed.map(Math.round) + ' storm=' + skyGrave.map(Math.round));
+  assert('the cat gets greener with every step from the waiting room into bed (tint table never goes down, ends strong)',
+    PixelCat.TINT.slice(4).every(function (x, k, a) { return k === 0 || x >= a[k - 1]; }) && PixelCat.TINT[12] >= 0.5 && PixelCat.TINT[4] > 0 && PixelCat.TINT[3] === 0, PixelCat.TINT.join(','));
   assert('the gravestone scene is very different from the sick cat', diff(bufs[12], bufs[13]) > W * H / 3, '');
+  (function () {
+    // headstone shows a skull: bright off-white skull pixels with dark eye sockets on a gray stone
+    var g = bufs[13], white = 0, dark = 0;
+    for (var yy = 28; yy < 41; yy++) for (var xx = 41; xx < 54; xx++) {
+      var p = (yy * W + xx) * 4;
+      if (g[p] > 235 && g[p + 1] > 232 && g[p + 2] > 215) white++;
+      if (g[p] < 30 && g[p + 1] < 35 && g[p + 2] < 40) dark++;
+    }
+    assert('headstone art contains a skull (white bone pixels plus dark eye sockets)', white > 50 && dark > 14, 'white=' + white + ' dark=' + dark);
+  })();
+  var run0 = [0, 105, 210, 315].map(function (ms) { return PixelCat.render(0, ms, {}); });
+  assert('sprint animation: stretched and tucked gallop frames alternate', diff(run0[0], run0[1]) > 150 && diff(run0[0], run0[1]) > 2 * diff(run0[0], run0[2]) && diff(run0[1], run0[2]) > 2 * diff(run0[1], run0[3]),
+    'stretched→tucked = ' + diff(run0[0], run0[1]) + ' px, stretched→stretched = ' + diff(run0[0], run0[2]) + ' px');
+  assert('jog and yawn animate too', diff(PixelCat.render(1, 0, {}), PixelCat.render(1, 170, {})) > 40 && diff(PixelCat.render(3, 0, {}), PixelCat.render(3, 2600, {})) > 20, '');
+  assert('vitality fades step by step: sparkle/zoom-line pixels (white-ish in the sky) shrink from sprint to standing', (function () {
+    function bright(buf) { var n = 0; for (var yy = 24; yy < 52; yy++) for (var xx = 0; xx < 30; xx++) { var p = (yy * W + xx) * 4; if (buf[p] > 235 && buf[p + 1] > 235 && buf[p + 2] > 235) n++; } return n; }
+    return bright(PixelCat.render(0, 1000, {})) > bright(PixelCat.render(2, 1000, {}));
+  })(), '');
   assert('rendering is deterministic', diff(PixelCat.render(7, 4321, {}), PixelCat.render(7, 4321, {})) === 0, '');
   assert('idle animation changes the picture over time (breathing / blinking / wiggle)', diff(PixelCat.render(0, 0, {}), PixelCat.render(0, 1500, {})) > 10 &&
-    diff(PixelCat.render(9, 0, {}), PixelCat.render(9, 150, {})) > 10, '');
+    diff(PixelCat.render(9, 0, {}), PixelCat.render(9, 150, {})) > 10 && diff(PixelCat.render(5, 0, {}), PixelCat.render(5, 700, {})) > 10, '');
   assert('reduced-motion "still" mode does not animate', diff(PixelCat.render(5, 0, { still: true }), PixelCat.render(5, 1500, { still: true })) === 0, '');
-  assert('"getting better" heart appears', diff(PixelCat.render(4, 1000, { heart: null }), PixelCat.render(4, 1000, { heart: 0.4 })) > 8, '');
-  assert('sneeze puff shows at stage 3', diff(PixelCat.render(3, 1000, {}), PixelCat.render(3, 4200, {})) > 20, '');
+  assert('"getting better" heart appears in every scene', [0, 5, 9].every(function (st) { return diff(PixelCat.render(st, 1000, { heart: null }), PixelCat.render(st, 1000, { heart: 0.4 })) > 8; }), '');
+  assert('sneeze puff shows in the waiting room', diff(PixelCat.render(5, 1000, {}), PixelCat.render(5, 4200, {})) > 20, '');
   assert('out-of-range stages are clamped, not crashed', PixelCat.render(-5, 0, {}).length === W * H * 4 && PixelCat.render(99, 0, {}).length === W * H * 4, '');
   var ms = 0; for (i = 0; i < 100; i++) { var t0 = Date.now(); PixelCat.render(i % 14, i * 97, {}); ms += Date.now() - t0; }
   assert('a frame renders in well under a millisecond or two', ms / 100 < 8, (ms / 100).toFixed(2) + ' ms avg');

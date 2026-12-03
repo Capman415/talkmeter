@@ -1,4 +1,4 @@
-/* Talk Meter v0.4 — UI, mic, enrollment, SpeechNet gate, live session. Audio never leaves the page. */
+/* Talk Meter v0.4.1 — UI, mic, enrollment, SpeechNet gate, live session. Audio never leaves the page. */
 (function () {
   'use strict';
 
@@ -791,7 +791,7 @@
     function catLive(stage, extra) {
       var n = CatCare.STAGES[stage];
       var cs = {
-        ill: stage, stage: stage, stageName: n.name, grave: stage === 13, marks: 0, pendingMark: stage === 13 ? 1 : 0,
+        ill: stage, stage: stage, phase: n.phase, stageName: n.name, grave: stage === 13, marks: 0, pendingMark: stage === 13 ? 1 : 0,
         graveCount: stage === 13 ? 1 : 0, resets: 0, healTick: 0, sickTick: stage, peakStage: stage, sec: 0
       };
       var chat = stage >= 1 && stage !== 13;
@@ -824,7 +824,7 @@
       document.body.className = 'screen-sheet';
       var sh = document.createElement('div');
       sh.id = 'shot-sheet';
-      sh.innerHTML = '<h1>Talk Meter v0.4 — the cat, stage by stage</h1><p>Original pixel art, 96×72 scaled ×2. Offline fixture render (frames at fixed moments in the idle animation).</p><div class="sheet-grid"></div>';
+      sh.innerHTML = '<h1>Talk Meter v0.4.1 — the cat, stage by stage</h1><p>Original pixel art, 96×72 scaled ×2. Outside → waiting room → hospital bed → headstone. Offline fixture render (frames at fixed moments in the idle animation).</p><div class="sheet-grid"></div>';
       document.body.appendChild(sh);
       var grid = sh.querySelector('.sheet-grid');
       for (var g = 0; g <= 13; g++) {
@@ -832,7 +832,7 @@
         tile.className = 'sheet-tile';
         var cv = document.createElement('canvas');
         cv.width = 96; cv.height = 72;
-        PixelCat.draw(cv.getContext('2d'), g, g === 3 ? 4200 : 1000, {});
+        PixelCat.draw(cv.getContext('2d'), g, g === 3 ? 2600 : 1000, {});
         var cap = document.createElement('div');
         cap.className = 'sheet-cap';
         cap.innerHTML = '<b>' + (g === 13 ? 'Grave' : g) + '</b> ' + CatCare.STAGES[g].name + '<small>' + CatCare.STAGES[g].note + '</small>';
@@ -862,7 +862,7 @@
     }
     if (name === 'cat-full') {
       boardShot('full');
-      paintLive(catLive(8));
+      paintLive(catLive(5));
       return;
     }
     if (name === 'cat-medium') {
@@ -907,7 +907,7 @@
   }
 
   function loadSpeechNet() {
-    return fetch('assets/speechnet.json?v=0.4.0', { cache: 'no-store' }).then(function (r) {
+    return fetch('assets/speechnet.json?v=0.4.1', { cache: 'no-store' }).then(function (r) {
       if (!r.ok) throw new Error('SpeechNet missing');
       return r.json();
     }).then(function (M) {

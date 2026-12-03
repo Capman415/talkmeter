@@ -1,27 +1,27 @@
-# Cat display (v0.4)
+# Cat display (v0.4.1)
 
-A pixel-art cat in a hospital bed that gets sicker as chatter builds up over time and recovers when the room is calm. The gauge is still available. Nothing here records or sends audio; the cat only sees the detector’s yes/no “chatter right now” flag and a rough voice-level tag.
+A pixel-art cat that gets sicker as chatter builds up over time (sprinting outside → queasy in a waiting room → hospital bed → headstone) and recovers when the room is calm. The gauge is still available. Nothing here records or sends audio; the cat only sees the detector’s yes/no “chatter right now” flag and a rough voice-level tag.
 
-## Stages
+## Stages (v0.4.1: three scenes plus the headstone)
 
-| # | Name | What changes |
-|---|------|--------------|
-| 0 | Feeling great | Bright eyes, ears up, cool thermometer |
-| 1 | A little sniffly | Red nose; mercury one notch |
-| 2 | Feeling warm | Light blush |
-| 3 | Achoo! | Sneeze puff; tissue box appears |
-| 4 | Sweaty forehead | First sweat drop; lids start to lower |
-| 5 | Ears drooping | Ears bend and start to droop |
-| 6 | Sleepy eyes | Heavier eyelids; ice pack on the head; get-well card |
-| 7 | Flushed and tired | Rosy cheeks; second sweat drop |
-| 8 | Feeling a bit green | Faint green tint; monitor beeps faster; rain on the window |
-| 9 | Shivery | Tiny shivers; blanket pulled up over the paws |
-| 10 | Very droopy | Ears flat, eyes nearly shut, more sweat |
-| 11 | Needs lots of rest | Eyes closed; sleepy “z” bubble |
-| 12 | Really needs quiet | Head low on the pillow, thermometer full, monitor fast |
-| 13 | Oh no… | A gentle twilight gravestone with cat ears and a paw print. “Oh no… Class mark.” and a big **Revive the cat** button. No cat, no celebration. |
+| # | Phase | Name | What you see |
+|---|-------|------|--------------|
+| 0 | Outside | Feeling great! | Sprinting through a sunny meadow: stretched/tucked gallop, tail streaming, big grin, zoom lines, sparkles, scrolling scenery |
+| 1 | Outside | Jogging along | Slower stride, still smiling, a few sparkles, scenery scrolls slowly |
+| 2 | Outside | Standing tall | Stopped, tail swaying, relaxed smile, one slow twinkle |
+| 3 | Outside | Getting yawny | Slouched and yawning, drooping tail and ears, sweat drop, peach sunset sky |
+| 4 | Waiting room | Feeling queasy | Doctor's-office waiting room (clock, PLEASE WAIT sign, "41" now-serving board, blue chairs). A number ticket (42), slightly green |
+| 5 | Waiting room | Getting greener | Greener, paws on the tummy, wavy mouth, green squiggles, wall tints green, sneezes |
+| 6 | Waiting room | Tummy trouble | A thermometer appears; hunched; more sweat |
+| 7 | Waiting room | Very green | Slumped low in the chair, droopy ears, heavy lids |
+| 8 | Hospital bed | Off to bed | Hospital room, bed, blanket, tissues, monitor, thermometer, cloudy window |
+| 9 | Hospital bed | Feverish | Ice pack, shivers, rosy cheeks on green, rain on the window, get-well card |
+| 10 | Hospital bed | Very droopy | Ears flat, eyes nearly shut, tissues pile up, monitor faster, room dims |
+| 11 | Hospital bed | Needs lots of rest | Eyes closed, sleepy "z" bubble, darker room |
+| 12 | Hospital bed | Really needs quiet | Head low on the pillow, thermometer full, monitor racing, darkest room |
+| 13 | Headstone | Oh no… | A stormy night with a skull (with little cat ears) and crossbones on a headstone, rain, drifting clouds, one slow lightning bolt (never a full-screen flash), a bare tree, a wilted flower. No cat, no celebration. "Oh no… Class mark." and a big **Revive the cat** button. |
 
-The thermometer’s mercury also climbs one notch per stage (green → yellow → orange → red), the window goes from sunny to cloudy to rainy, and the three monitor lights step from green to amber to red.
+Phase changes are deliberately big: the background and the whole scene change at stage 4, stage 8 and stage 13, and the caption color under the picture changes with the phase (green, yellow, orange, gray-blue). The thermometer's mercury climbs one notch per stage (green → red) once it appears, and the cat's fur tint gets greener each step from stage 4 to 12.
 
 ## How progress is computed
 
@@ -60,7 +60,7 @@ For classes where the cat display was used, the report shows the number of class
 
 ## Art
 
-Original pixel art, drawn in code in `js/pixelcat.js`: a 96×72 scene rendered to an RGBA buffer (pure function of stage and time) and drawn with `putImageData`. The canvas is scaled by whole numbers (×3 compact and medium, ×4 large, ×6 full screen) with `image-rendering: pixelated`, so edges stay crisp. A frame takes about 1 ms and is redrawn at ~10 fps. With `prefers-reduced-motion`, the cat holds still.
+Original pixel art, drawn in code in `js/pixelcat.js` (side-view running cat for the outside phase, front-facing sitting/lying cat for the rest): a 96×72 scene rendered to an RGBA buffer (pure function of stage and time) and drawn with `putImageData`. The canvas is scaled by whole numbers (×3 compact and medium, ×4 large, ×6 full screen) with `image-rendering: pixelated`, so edges stay crisp. A frame takes about 1 ms and is redrawn at ~15 fps. With `prefers-reduced-motion`, the cat holds still.
 
 ## Honest limits
 

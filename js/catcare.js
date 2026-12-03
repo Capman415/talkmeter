@@ -39,22 +39,24 @@
     healSpeed: 0.5
   };
 
+  // phase: 'outside' (0–3), 'waiting' (4–7), 'bed' (8–12), 'grave' (13)
   var STAGES = [
-    { id: 0,  name: 'Feeling great',        note: 'Bright eyes, ears up, cool thermometer.' },
-    { id: 1,  name: 'A little sniffly',     note: 'Red nose; thermometer rises a notch.' },
-    { id: 2,  name: 'Feeling warm',         note: 'A light blush on the cheeks.' },
-    { id: 3,  name: 'Achoo!',               note: 'A sneeze puff; a tissue box appears.' },
-    { id: 4,  name: 'Sweaty forehead',      note: 'A little sweat drop.' },
-    { id: 5,  name: 'Ears drooping',        note: 'The ears start to droop.' },
-    { id: 6,  name: 'Sleepy eyes',          note: 'Heavy eyelids; an ice pack appears.' },
-    { id: 7,  name: 'Flushed and tired',    note: 'Rosy cheeks; another sweat drop.' },
-    { id: 8,  name: 'Feeling a bit green',  note: 'A faint green tint; the monitor beeps faster.' },
-    { id: 9,  name: 'Shivery',              note: 'Tiny shivers; blanket pulled up.' },
-    { id: 10, name: 'Very droopy',          note: 'Ears flat, eyes nearly shut.' },
-    { id: 11, name: 'Needs lots of rest',   note: 'Eyes closed; sleepy bubble.' },
-    { id: 12, name: 'Really needs quiet',   note: 'Thermometer full; monitor fast.' },
-    { id: 13, name: 'Oh no…',               note: 'A gentle gravestone. Press Revive to start again.' }
+    { id: 0,  phase: 'outside', name: 'Feeling great!',     note: 'Sprinting outside with sparkles and zoom lines.' },
+    { id: 1,  phase: 'outside', name: 'Jogging along',      note: 'Still happy, a little slower.' },
+    { id: 2,  phase: 'outside', name: 'Standing tall',      note: 'Stopped to catch a breath.' },
+    { id: 3,  phase: 'outside', name: 'Getting yawny',      note: 'Slouching and yawning; the sky turns peach.' },
+    { id: 4,  phase: 'waiting', name: 'Feeling queasy',     note: 'Waiting room chair, a number ticket, a little green.' },
+    { id: 5,  phase: 'waiting', name: 'Getting greener',    note: 'Greener, paws on the tummy.' },
+    { id: 6,  phase: 'waiting', name: 'Tummy trouble',      note: 'Hunched over; a thermometer appears.' },
+    { id: 7,  phase: 'waiting', name: 'Very green',         note: 'Slumped in the chair, still waiting.' },
+    { id: 8,  phase: 'bed',     name: 'Off to bed',         note: 'Hospital bed, thermometer, tissues.' },
+    { id: 9,  phase: 'bed',     name: 'Feverish',           note: 'Ice pack, shivers, rain on the window.' },
+    { id: 10, phase: 'bed',     name: 'Very droopy',        note: 'Ears flat, eyes nearly shut, monitor faster.' },
+    { id: 11, phase: 'bed',     name: 'Needs lots of rest', note: 'Eyes closed, sleepy bubble, room dims.' },
+    { id: 12, phase: 'bed',     name: 'Really needs quiet', note: 'Thermometer full; monitor racing.' },
+    { id: 13, phase: 'grave',   name: 'Oh no…',             note: 'A stormy skull-and-crossbones headstone. Press Revive to start again.' }
   ];
+
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
@@ -210,6 +212,7 @@
       ill: this.ill,
       stage: this.stage,
       stageName: STAGES[this.stage].name,
+      phase: STAGES[this.stage].phase,
       grave: this.grave,
       marks: this.marks,
       pendingMark: this.grave ? 1 : 0,

@@ -79,7 +79,7 @@
       if (p >= 1) catView.heartAt = -1; else heart = p;
     }
     // Redraw only when something visible can change (about 10 fps).
-    var tick = still ? 0 : Math.floor(t / 100);
+    var tick = still ? 0 : Math.floor(t / 66);
     var key = c.stage + ':' + tick + ':' + (heart == null ? '-' : Math.round(heart * 30)) + ':' + (still ? 's' : 'a');
     if (key === catView.lastKey) return;
     catView.lastKey = key;
@@ -94,7 +94,7 @@
     catView.timer = setInterval(function () {
       if (typeof document !== 'undefined' && document.hidden) return;
       catPaint(el);
-    }, 100);
+    }, 66);
   }
   function catStop() {
     if (catView.timer) { clearInterval(catView.timer); catView.timer = 0; }
@@ -119,7 +119,7 @@
     },
     unmount: function () { catStop(); },
     update: function (el, state) {
-      var c = state.cat || { stage: 0, stageName: 'Feeling great', grave: false, marks: 0, healTick: 0 };
+      var c = state.cat || { stage: 0, phase: 'outside', stageName: 'Feeling great!', grave: false, marks: 0, healTick: 0 };
       var stageChanged = c.stage !== catView.stage;
       if (c.healTick > catView.healTick && catView.stage >= 0) {
         catView.heartAt = catNow();
@@ -136,7 +136,9 @@
       if (stageChanged) {
         catView.stage = c.stage;
         if (name) name.textContent = c.grave ? 'Oh no…' : (c.stageName || '');
-        if (stg) stg.textContent = c.grave ? 'The cat needs a rest' : ('Stage ' + c.stage + ' of 12');
+        var PH = { outside: 'Outside', waiting: 'Waiting room', bed: 'Hospital bed' };
+        if (stg) stg.textContent = c.grave ? 'The cat needs a rest' : ('Stage ' + c.stage + ' of 12 · ' + (PH[c.phase] || ''));
+        el.setAttribute('data-cat-phase', c.grave ? 'grave' : (c.phase || 'outside'));
         buildDots(el, c.stage);
         el.setAttribute('data-cat-stage', String(c.stage));
         catView.lastKey = '';
