@@ -7,7 +7,7 @@
      13           gravestone ("class mark"), only after sustained chatter
 
    Sickening: while chatter is active, illness rises by (weight × rate) per second.
-   `weight` comes from the rough voice level: 1–2 voices 0.5, a few 1.0, lots 1.6.
+   `weight` comes from the rough voice level: 1–2 voices 0.5, a few 1.0, lots 1.3.
    Healing: once things have been calm for a few seconds (quiet, or only the teacher
    talking), illness falls, so good behavior visibly helps.
    Nothing here counts incidents; it is chatter seconds, weighted by voice level. */
@@ -22,16 +22,16 @@
 
   // Fraction of the class length that "a few voices" chatter (weight 1) must last,
   // with no calm moments, to go from healthy all the way to the gravestone.
-  var SICK_FRAC = 0.25;
+  var SICK_FRAC = 0.186;  // v0.4.2: was 0.25 (7.5 min). Now ~5.6 min of steady "a few voices", ~4.3 min of "lots", at the 30-min default
   // Fraction of the class length of calm needed to heal from the edge of the
   // gravestone back to healthy.
-  var HEAL_FRAC = 0.20;
+  var HEAL_FRAC = 0.15;
   // Chatter must stop this long before healing starts (so a short pause doesn't heal).
-  var GRACE_MS = 4000;
+  var GRACE_MS = 6000;    // v0.4.2: was 4000; detection flickers, so a few seconds of gap must not heal
   // A displayed stage only steps down once illness is this far below its threshold.
   var HYST = 0.3;
 
-  var WEIGHTS = { 'one-two': 0.5, 'a-few': 1.0, 'lots': 1.6 };
+  var WEIGHTS = { 'one-two': 0.5, 'a-few': 1.0, 'lots': 1.3 };
 
   var DEFAULTS = {
     classMinutes: 30,

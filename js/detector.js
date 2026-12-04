@@ -127,11 +127,34 @@
     this.speechRms = 0;
     this.speechMs = null;
     this.care = new CatMod.CatCare(opts.care || {});
+    // v0.4.2 crowd detector (CrowdNet: none / single / multi talkers on the same 512 ms window)
+    this.crowdNet = opts.crowdNet || null;
+    this.paused = false;
+    this.levelEma = 0;
+    this._crowdReset();
+    // slow minimum tracker so a calibration taken during chatter can never inflate the floor
+    this.floorTrack = null;
+    this.floorRms = [];
+    this.floorAcc = 0;
+    this.noiseFloorBase = this.noiseFloor;
+    this.noiseFloorEff = this.noiseFloor;
   }
 
   TalkMeterEngine.prototype.setProfile = function (p) { this.profile = p; };
   TalkMeterEngine.prototype.setSensitivity = function (s) { this.sensitivity = +s; };
-  TalkMeterEngine.prototype.setNoiseFloor = function (n) { this.noiseFloor = +n; };
+  TalkMeterEngine.prototype.setNoiseFloor = function (n) { this.noiseFloor = +n; this.noiseFloorBase = +n; this.noiseFloorEff = +n; this.floorTrack = null; this.floorRms = []; };
+  TalkMeterEngine.prototype.setCrowdNet = function (net) { this.crowdNet = net; };
+  // "Music time": keep listening for the display but do not count chatter or touch the cat.
+  TalkMeterEngine.prototype.setPaused = function (b) { this.paused = !!b; };
+  TalkMeterEngine.prototype._crowdReset = function () {
+    this.pMulti = 0; this.pSingle = 0; this.pNone = 1;
+    this.crowdActive = false; this.crowdOnMs = 0; this.crowdOffMs = 0;
+    this.crowdStarts = 0; this.crowdRaw = 0; this.crowdMs = null;
+  };
+  // Crowd thresholds from the sensitivity slider: 0 => hard to trigger, 1 => easy.
+  TalkMeterEngine.prototype._crowdOnTh = function () {
+    return Math.max(0.3, Math.min(0.85, 0.60 - (this.sensitivity - 0.5) * 0.32));
+  };
   // Live change of cat settings: { classMinutes, sickSpeed, healSpeed }
   TalkMeterEngine.prototype.setCare = function (o) { this.care.configure(o || {}); };
   TalkMeterEngine.prototype.reviveCat = function () { return this.care.revive(); };
@@ -172,6 +195,72 @@
     this.speechLabel = 'quiet';
     this.speechHeard = 'Quiet';
     this.speechGate = false;
+    this._crowdReset();
+    this.floorRms = [];
+    this.floorAcc = 0;
+    this.floorTrack = null;
+    this.levelEma = 0;
+    this.noiseFloorEff = this.noiseFloorBase != null ? this.noiseFloorBase : this.noiseFloor;
+  };
+
+  // Slow minimum tracker. The calibrated floor is only ever lowered by it, never raised, so a
+  // "Learn my room" taken while kids were chatting can't make the meter deaf to them.
+  var FLOOR_WIN_FRAMES = 2000; // 20 s at 10 ms hop
+  TalkMeterEngine.prototype._trackFloor = function (rms, dt) {
+    this.floorRms.push(rms);
+    if (this.floorRms.length > FLOOR_WIN_FRAMES) this.floorRms.shift();
+    this.floorAcc += dt;
+    if (this.floorAcc >= 1000 && this.floorRms.length >= 500) {
+      this.floorAcc = 0;
+      var a = this.floorRms.slice().sort(function (x, y) { return x - y; });
+      var p10 = a[Math.floor(a.length * 0.10)];
+      this.floorTrack = Math.max(0.0004, p10 * 1.3);
+    }
+    var base = this.noiseFloorBase != null ? this.noiseFloorBase : this.noiseFloor;
+    this.noiseFloorEff = this.floorTrack != null ? Math.min(base, this.floorTrack) : base;
+  };
+
+  // Smoothed crowd probability -> on/off state (needs ~0.4 s to turn on, ~1.5 s of calm to turn off).
+  TalkMeterEngine.prototype._crowdTick = function (dt) {
+    var onTh = this._crowdOnTh();
+    var offTh = Math.max(0.2, onTh - 0.2);
+    var blocked = this.musicLikely || (this.speechLabel === 'music' && this.pMusic >= 0.6) || (this.speechLabel === 'clapping' && this.pClap >= 0.6);
+    if (!this.crowdActive) {
+      if (this.pMulti >= onTh && !blocked) {
+        this.crowdOnMs += dt;
+        if (this.crowdOnMs >= 400) { this.crowdActive = true; this.crowdOffMs = 0; this.crowdStarts += 1; }
+      } else {
+        this.crowdOnMs = Math.max(0, this.crowdOnMs - dt);
+      }
+    } else if (this.pMulti < offTh || blocked) {
+      this.crowdOffMs += dt;
+      if (this.crowdOffMs >= 1500) { this.crowdActive = false; this.crowdOnMs = 0; }
+    } else {
+      this.crowdOffMs = 0;
+    }
+  };
+
+  TalkMeterEngine.prototype._runCrowdNet = function () {
+    var net = this.crowdNet;
+    if (!net || !net.ready) return;
+    var buf = this.speechBuf;
+    var e = 0, i;
+    for (i = 0; i < buf.length; i++) e += buf[i] * buf[i];
+    var rms = Math.sqrt(e / buf.length);
+    // Loudness gate is relative to the (never-inflated) room floor, not the old fixed 0.004 cut.
+    var quiet = Math.max(0.0012, (this.noiseFloorEff || 0.002) * 1.4);
+    var a = 0.35, sMulti = 0, sSingle = 0, sNone = 1;
+    if (rms >= quiet) {
+      var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      var sc = net.forward(net.feat(buf));
+      this.crowdMs = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - t0;
+      sMulti = sc.multi || 0; sSingle = sc.single || 0; sNone = sc.none || 0;
+    }
+    this.crowdRaw = sMulti;
+    this.crowdRms = rms;
+    this.pMulti += (sMulti - this.pMulti) * a;
+    this.pSingle += (sSingle - this.pSingle) * a;
+    this.pNone += (sNone - this.pNone) * a;
   };
 
   TalkMeterEngine.prototype._debounceOn = function () {
@@ -205,8 +294,11 @@
 
     this._pushSpeechFrame(frame);
 
-    var voiced = TMAudio.isVoiced(feat, this.noiseFloor, this.sensitivity);
+    this.levelEma += (feat.rms - this.levelEma) * 0.04;
+    this._trackFloor(feat.rms, dt);
+    var voiced = TMAudio.isVoiced(feat, this.noiseFloorEff, this.sensitivity);
     feat.voiced = voiced;
+    this._crowdTick(dt);
 
     this.recent.push(feat);
     if (this.recent.length > RECENT_MAX) this.recent.shift();
@@ -219,6 +311,11 @@
     var kind = 'quiet';
     if (!voiced) {
       kind = 'quiet';
+      this.embHist = [];
+    } else if (this.crowdActive && !feat.music) {
+      // A crowd of voices is never "the teacher", even though babble sits near the average voice
+      // in MFCC space (v0.4.1 mistook it for the teacher, so nothing ever counted).
+      kind = 'crowd';
       this.embHist = [];
     } else if (this.profile && this.profile.mean) {
       var emb = TMAudio.embed(feat);
@@ -273,7 +370,7 @@
     var otherNow = false;
     if (this.teacherActive && voiced && kind !== 'music') {
       // A teacher-matched frame is never chatter by itself, even if a second pitch slips through.
-      if (kind === 'other') otherNow = true;
+      if (kind === 'other' || kind === 'crowd') otherNow = true;
       else if (kind === 'uncertain' && (this.sensitivity >= 0.7 || overlapCue)) otherNow = true;
     }
 
@@ -285,7 +382,7 @@
     var ri;
     for (ri = i0; ri < this.recent.length; ri++) {
       var rk = this.recent[ri].kind;
-      if (rk === 'other') otherCount += 1;
+      if (rk === 'other' || rk === 'crowd') otherCount += 1;
       else if (rk === 'uncertain' && (this.sensitivity >= 0.7 || this.recent[ri].overlap)) otherCount += 0.6;
     }
     var onCount = 8 - Math.round(this.sensitivity * 3); // 8 at 0, ~7 at 0.5, 5 at 1
@@ -294,7 +391,12 @@
 
     var wasChatter = this.chatterActive;
     var offHoldMs = 550 + (1 - this.sensitivity) * 200;
-    if (!this.teacherActive) {
+    if (this.crowdActive) {
+      // Many voices at once count whether or not the teacher is mid-sentence: waiting for a
+      // noisy room to settle is exactly when the cat should feel it.
+      this.chatterActive = true;
+      this.chatterOffMs = 0;
+    } else if (!this.teacherActive) {
       this.chatterActive = false;
       this.otherRunMs = 0;
       this.quietRunMs = 0;
@@ -311,7 +413,7 @@
     this.otherRunMs = otherCount * 10;
     this.quietRunMs = otherNow ? 0 : this.quietRunMs + dt;
 
-    if (this.chatterActive && !wasChatter) {
+    if (this.chatterActive && !wasChatter && !this.paused) {
       this.chatterStarts += 1;
       if (!this.utteranceHadChatter && this.teacherStartMs != null) {
         var delay = (nowMs - this.teacherStartMs) / 1000;
@@ -322,6 +424,14 @@
 
     if (this.chatterActive) {
       this.voiceInfo = roughVoiceLevel(this.recent);
+      if (this.crowdActive) {
+        // The crowd net's confidence is the better "how many" cue for babble than pitch counting.
+        var rank = { 'one-two': 0, 'a-few': 1, 'lots': 2 };
+        var ct = this.pMulti >= 0.82 ? 'lots' : (this.pMulti >= 0.6 ? 'a-few' : 'one-two');
+        if (rank[ct] > rank[this.voiceInfo.tag]) {
+          this.voiceInfo = { label: ct === 'lots' ? 'lots' : (ct === 'a-few' ? 'a few' : '1–2 voices'), tag: ct, unique: this.voiceInfo.unique, rough: true };
+        }
+      }
     } else if (!this.teacherActive) {
       this.voiceInfo = { label: 'quiet', tag: 'quiet', unique: 0, rough: true };
     } else {
@@ -329,10 +439,10 @@
     }
 
     // Cat care: chatter seconds weighted by voice level; calm moments heal.
-    this.care.tick(dt, this.chatterActive, this.voiceInfo.tag);
+    if (!this.paused) this.care.tick(dt, this.chatterActive, this.voiceInfo.tag);
 
     var target = 0;
-    if (this.chatterActive) {
+    if (this.chatterActive && !this.paused) {
       if (this.voiceInfo.tag === 'lots') target = 0.92;
       else if (this.voiceInfo.tag === 'a-few') target = 0.64;
       else target = 0.38;
@@ -344,7 +454,9 @@
     if (this.gauge < 0.008 && target === 0) this.gauge = 0;
     if (this.gauge > this.peakGauge) this.peakGauge = this.gauge;
 
-    if (!this.teacherActive) this.status = this.musicLikely ? 'music' : (voiced ? 'other-only' : 'listening');
+    if (this.paused) this.status = 'paused';
+    else if (!this.teacherActive && this.chatterActive) this.status = 'chatter';
+    else if (!this.teacherActive) this.status = this.musicLikely ? 'music' : (voiced ? 'other-only' : 'listening');
     else if (this.chatterActive) this.status = 'chatter';
     else this.status = 'teacher';
 
@@ -361,7 +473,19 @@
       speechGate: this.speechGate,
       speechLabel: this.speechLabel,
       pSpeech: this.pSpeech,
-      heard: this.speechHeard
+      heard: this.speechHeard,
+      pMulti: this.pMulti,
+      pSingle: this.pSingle,
+      pNone: this.pNone,
+      crowd: this.crowdActive,
+      crowdOnTh: this._crowdOnTh(),
+      floor: this.noiseFloorEff,
+      floorBase: this.noiseFloorBase,
+      speechTh: this.speechNet && this.speechNet.TH != null ? this.speechNet.TH : null,
+      counting: this.chatterActive && !this.paused,
+      level: this.levelEma,
+      crowdMs: this.crowdMs,
+      catTag: this.voiceInfo.tag
     };
   };
 
@@ -383,6 +507,11 @@
       speechLabel: this.speechLabel,
       speechHeard: this.speechHeard,
       pSpeech: this.pSpeech,
+      pMulti: this.pMulti,
+      level: this.levelEma,
+      paused: this.paused,
+      crowdActive: this.crowdActive,
+      crowdStarts: this.crowdStarts,
       sessionSec: this.sessionStartMs == null ? 0 : (this.nowMs - this.sessionStartMs) / 1000,
       teacherTalkSec: this.teacherTalkMs / 1000,
       cat: this.care.getState(),
@@ -432,6 +561,7 @@
     if (this.speechFill >= this.speechBuf.length && this.speechHopAcc >= 1280) {
       this.speechHopAcc = 0;
       this._runSpeechNet();
+      this._runCrowdNet();
     }
     if (this.speechFill < this.speechBuf.length) {
       var energy = 0;

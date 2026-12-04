@@ -33,7 +33,7 @@ function assert(name, cond, detail) {
   }
 }
 
-console.log('\nTalk Meter v0.4.1 tests (synthetic audio + SpeechNet + cat care)\n');
+console.log('\nTalk Meter v0.4.2 tests (synthetic audio + SpeechNet + cat care)\n');
 
 // --- Features ---
 console.log('Features');
@@ -387,12 +387,12 @@ console.log('\nCat care model');
   assert('sustained chatter steps through all 12 sick stages in order, then the gravestone',
     ok && seen.join(',') === '0,1,2,3,4,5,6,7,8,9,10,11,12,13', seen.join(','));
   var tg = t;
-  assert('default pace: "a few voices" nonstop takes about 7.5 minutes to reach the gravestone', tg >= 430 && tg <= 470, tg + ' s');
+  assert('default pace: "a few voices" nonstop takes about 5.6 minutes to reach the gravestone (v0.4.2; was 7.5)', tg >= 325 && tg <= 345, tg + ' s');
   var t1 = secsUntil({}, 'a-few', function (x) { return x.stage >= 1; });
-  assert('default pace: first visible change after about 35 s of chatter', t1 >= 32 && t1 <= 38, t1 + ' s');
+  assert('default pace: first visible change after about 26 s of chatter (v0.4.2; was 35)', t1 >= 23 && t1 <= 29, t1 + ' s');
   var tl = secsUntil({}, 'lots', function (x) { return x.grave; });
   var to = secsUntil({}, 'one-two', function (x) { return x.grave; });
-  assert('louder chatter sickens faster (lots < a few < 1–2 voices)', tl < tg && tg < to && Math.abs(tl - tg / 1.6) < 8 && Math.abs(to - tg * 2) < 12,
+  assert('louder chatter sickens faster (lots < a few < 1–2 voices)', tl < tg && tg < to && Math.abs(tl - tg / 1.3) < 8 && Math.abs(to - tg * 2) < 12,
     'lots=' + tl + ' s, a-few=' + tg + ' s, one-two=' + to + ' s');
 
   // light chatter never reaches the gravestone
@@ -419,8 +419,8 @@ console.log('\nCat care model');
 
   // healing
   var h = new CC().forceStage(8);
-  run(h, 3.5, false, 'quiet');
-  assert('healing waits through a short calm grace period', h.stage === 8 && h.ill > 8, 'ill=' + h.ill.toFixed(3));
+  run(h, 5.5, false, 'quiet');
+  assert('healing waits through a short calm grace period (6 s)', h.stage === 8 && h.ill > 8, 'ill=' + h.ill.toFixed(3));
   run(h, 3, false, 'quiet');
   var afterGrace = h.ill;
   assert('then illness falls while quiet', afterGrace < 8, 'ill=' + afterGrace.toFixed(3));
@@ -602,8 +602,8 @@ console.log('\nDisplay picker and defaults');
   assert('cat is the default display for fresh installs', TMStore.get().settings.character === 'cat', '');
   var st = TMStore.get().settings;
   assert('cat settings default to a 30-minute class and normal speeds', st.catClassMin === 30 && st.catSickSpeed === 0.5 && st.catHealSpeed === 0.5, '');
-  TMStore.updateSettings({ character: 'gauge' });
-  assert('a browser that picked Gauge keeps Gauge', TMStore.get().settings.character === 'gauge', '');
+  TMStore.updateSettings({ character: 'gauge', characterChosen: true });
+  assert('a browser where the teacher picked Gauge keeps Gauge', TMStore.get().settings.character === 'gauge', '');
   TMStore.clearAll();
 })();
 
@@ -614,6 +614,114 @@ console.log('\nCalibration');
   var floor = TMAudio.noiseFloorFromSamples(quiet, 16000);
   assert('noise floor from quiet noise is in a sensible range', floor > 0.0003 && floor < 0.02,
     'floor=' + floor.toFixed(5));
+})();
+
+// --- v0.4.2: crowd detector, never-inflated floor, music time, debug readout, gap-tolerant cat ---
+console.log('\nv0.4.2: crowd detection, floor, pause, debug, gaps');
+(function () {
+  var cnet = SpeechNetMod.load(JSON.parse(fs.readFileSync(path.join(__dirname, '../assets/crowdnet.json'), 'utf8')));
+  assert('CrowdNet model loads: classes none/single/multi, under 30 KB',
+    cnet.classes.join(',') === 'none,single,multi' && fs.statSync(path.join(__dirname, '../assets/crowdnet.json')).size < 30000, cnet.classes.join(','));
+  var sc = cnet.forward(cnet.feat(TMSynth.speaker('childA', 1.0, { seed: 5 }).subarray(0, 8192)));
+  assert('CrowdNet outputs three probabilities that sum to 1', Math.abs(sc.none + sc.single + sc.multi - 1) < 1e-4, JSON.stringify(sc));
+
+  // a scripted stand-in for CrowdNet so engine behaviour is tested deterministically
+  function fakeNet(box) {
+    return { ready: true, feat: function () { return 0; }, forward: function () { return { none: 1 - box.multi, single: 0, multi: box.multi }; } };
+  }
+  function engineWith(box, opts) {
+    var o = { profile: profile, sensitivity: 0.5, noiseFloor: 0.001, speechNet: speechNet, crowdNet: fakeNet(box), care: { classMinutes: 30 } };
+    for (var k in (opts || {})) o[k] = opts[k];
+    var e = new TMDetector.TalkMeterEngine(o); e.resetSession(0); return e;
+  }
+  function feed(e, buf, fromSec) {
+    var sr = 16000, t0 = fromSec * 1000;
+    for (var i = 0; i < buf.length; i += 1600) e.processSamples(new Float32Array(buf.subarray(i, Math.min(i + 1600, buf.length))), sr, t0 + (i / sr) * 1000);
+    return t0 + (buf.length / sr) * 1000;
+  }
+  var kids = TMSynth.speaker('childA', 14.0, { seed: 61 });
+
+  var box = { multi: 0.9 };
+  var e1 = engineWith(box);
+  feed(e1, kids, 0);
+  var s1 = e1.getState();
+  assert('many voices (crowd net says multi) turn chatter on even when the teacher is silent', s1.crowdActive && s1.chatterActive && !s1.teacherActive, 'crowd=' + s1.crowdActive + ' chatter=' + s1.chatterActive);
+  assert('...and the cat gets sick from it', s1.cat.ill > 0.2, 'ill=' + s1.cat.ill.toFixed(2));
+  assert('...and the debug readout says why (counting, crowd probability, floor, level)', s1.debug.counting === true && s1.debug.pMulti > 0.5 && s1.debug.floor > 0 && s1.debug.level > 0 && s1.debug.crowd === true, JSON.stringify({ p: s1.debug.pMulti }));
+
+  var box2 = { multi: 0.05 };
+  var e2 = engineWith(box2);
+  feed(e2, kids, 0);
+  assert('one voice (crowd net says single) with the teacher silent does not count', !e2.getState().crowdActive && !e2.getState().chatterActive && e2.getState().cat.ill === 0, '');
+
+  // hysteresis + hold: stays on between the off and on thresholds, turns off only after ~1.5 s clearly below
+  var box3 = { multi: 0.9 };
+  var e3 = engineWith(box3);
+  var t = feed(e3, TMSynth.speaker('childA', 4.0, { seed: 62 }), 0);
+  assert('crowd turns on after a sustained crowd reading', e3.getState().crowdActive, '');
+  box3.multi = 0.5;
+  t = feed(e3, TMSynth.speaker('childA', 3.0, { seed: 63 }), t / 1000);
+  assert('a middling reading (between off and on thresholds) keeps it on', e3.getState().crowdActive, 'pMulti=' + e3.getState().pMulti.toFixed(2));
+  box3.multi = 0.02;
+  t = feed(e3, TMSynth.speaker('childA', 1.0, { seed: 64 }), t / 1000);
+  assert('a one-second dip does not turn it off (flicker-proof)', e3.getState().crowdActive, '');
+  t = feed(e3, TMSynth.speaker('childA', 3.0, { seed: 65 }), t / 1000);
+  assert('several clear seconds of single/none turn it off', !e3.getState().crowdActive && !e3.getState().chatterActive, '');
+
+  // sensitivity slider moves the crowd threshold
+  var hiS = engineWith({ multi: 0.5 }, { sensitivity: 1.0 }), loS = engineWith({ multi: 0.5 }, { sensitivity: 0.0 });
+  feed(hiS, kids, 0); feed(loS, kids, 0);
+  assert('sensitivity slider: at max a 0.5 crowd reading counts; at min it does not', hiS.getState().crowdActive && !loS.getState().crowdActive,
+    hiS._crowdOnTh().toFixed(2) + ' / ' + loS._crowdOnTh().toFixed(2));
+
+  // music time
+  var ep = engineWith({ multi: 0.9 });
+  ep.setPaused(true);
+  feed(ep, kids, 0);
+  var sp = ep.getState();
+  assert('Music time: nothing is counted and the cat is untouched, status says paused', sp.cat.ill === 0 && sp.chatterStarts === 0 && sp.status === 'paused' && sp.gauge === 0, 'ill=' + sp.cat.ill + ' status=' + sp.status);
+
+  // floor can only go down
+  var fl = engineWith({ multi: 0 }, { noiseFloor: 0.02 });
+  feed(fl, TMSynth.whiteNoise(25.0, 16000, 0.003), 0);
+  var d = fl.getState().debug;
+  assert('a floor inflated by a chatty calibration (0.02) is pulled down by the slow tracker after ~25 s', d.floor < 0.012 && d.floorBase === 0.02, 'eff=' + d.floor.toFixed(4));
+  var fl2 = engineWith({ multi: 0 }, { noiseFloor: 0.001 });
+  feed(fl2, TMSynth.whiteNoise(25.0, 16000, 0.02), 0);
+  assert('...but a loud room never raises it above the saved floor', fl2.getState().debug.floor <= 0.001 + 1e-9, 'eff=' + fl2.getState().debug.floor);
+
+  // Learn my room with talking in it
+  var fakeRoom = { ready: true, TH: 0.5, baseTH: 0.5, QUIET: 0.004, setThreshold: SpeechNetMod.SpeechNet.prototype.setThreshold,
+    analyze: function () { return { pSpeech: 0.9, rms: 0.02 }; } };
+  var talkRoom = SpeechNetMod.SpeechNet.prototype.adaptFromRoom.call(fakeRoom, new Float32Array(16000 * 6), 16000, { baseTh: 0.5 });
+  assert('Learn my room: if the "quiet" sample is mostly voices it keeps the normal gate (does not raise it to 0.70)', talkRoom.heardTalking === true && talkRoom.speechTh === 0.5, JSON.stringify({ th: talkRoom.speechTh, f: talkRoom.voiceFrac }));
+  var quietRoomNet = { ready: true, TH: 0.5, baseTH: 0.5, QUIET: 0.004, setThreshold: SpeechNetMod.SpeechNet.prototype.setThreshold, analyze: function () { return { pSpeech: 0.02, rms: 0.003 }; } };
+  var qRoom = SpeechNetMod.SpeechNet.prototype.adaptFromRoom.call(quietRoomNet, new Float32Array(16000 * 6), 16000, { baseTh: 0.5 });
+  assert('Learn my room: a really quiet room is still handled as before', qRoom.heardTalking === false && qRoom.speechTh === 0.5, JSON.stringify(qRoom));
+
+  // upgrade migration: v0.3 saved "gauge" for everyone
+  var mem = TMStore._memoryStorage();
+  TMStore._setStorage(mem);
+  mem.setItem(TMStore.KEY, JSON.stringify({ version: 1, profile: null, settings: { character: 'gauge', sensitivity: 0.6 }, history: [] }));
+  var mig = TMStore.load().settings;
+  assert('upgrade: a browser that only has the old default "gauge" now shows the cat (sensitivity kept)', mig.character === 'cat' && mig.sensitivity === 0.6, mig.character);
+  mem.setItem(TMStore.KEY, JSON.stringify({ version: 1, profile: null, settings: { character: 'gauge', characterChosen: true }, history: [] }));
+  assert('upgrade: a teacher who picked the gauge keeps it', TMStore.load().settings.character === 'gauge', '');
+  TMStore.clearAll();
+
+  // detection flicker must not heal the cat (6 s of calm needed)
+  var fc = new CatMod.CatCare().forceStage(5);
+  var prev = fc.ill, monotone = true;
+  for (var k = 0; k < 40; k++) {
+    for (var q = 0; q < 20; q++) fc.tick(100, true, 'a-few');   // 2 s "counting"
+    for (q = 0; q < 50; q++) fc.tick(100, false, 'quiet');       // 5 s gap (detector missed it)
+    if (fc.ill < prev - 1e-9) monotone = false;
+    prev = fc.ill;
+  }
+  assert('detection flicker (2 s counted, 5 s missed, repeating) never lets the cat heal', monotone && fc.stage > 5, 'stage ' + fc.stage);
+  var sustained = new CatMod.CatCare().forceStage(8);
+  for (k = 0; k < 600; k++) sustained.tick(100, false, 'quiet');
+  assert('a real calm minute heals about three stages (v0.4.2: 20 s per stage)', sustained.stage <= 5, 'stage ' + sustained.stage);
 })();
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed\n');

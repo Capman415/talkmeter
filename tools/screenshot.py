@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Headless screenshots of Talk Meter v0.4.1 screens."""
+"""Headless screenshots of Talk Meter v0.4.2 screens."""
 import http.server
 import os
 import threading
@@ -8,11 +8,13 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path('/workspace/talkmeter')
-OUT = Path('/workspace/previews/talkmeter/v0.4.1')
+OUT = Path('/workspace/previews/talkmeter/v0.4.2')
 PORT = 8765
 
 SHOTS = [
     ('cat-sheet', 'cat-stages-sheet.png', {'width': 1200, 'height': 760}),
+    ('debug-crowd', 'what-i-hear-crowd-counting.png', {'width': 1920, 'height': 1080}),
+    ('debug-quiet', 'what-i-hear-teacher-only.png', {'width': 1920, 'height': 1080}),
     ('cat-compact-0', 'compact-outside-stage00-sprint.png', {'width': 1920, 'height': 1080}),
     ('cat-compact-2', 'compact-outside-stage02-standing.png', {'width': 1920, 'height': 1080}),
     ('cat-compact-3', 'compact-outside-stage03-yawning.png', {'width': 1920, 'height': 1080}),

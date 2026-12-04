@@ -1,4 +1,4 @@
-/* Talk Meter v0.4.1 — UI, mic, enrollment, SpeechNet gate, live session. Audio never leaves the page. */
+/* Talk Meter v0.4.2 — UI, mic, enrollment, SpeechNet + CrowdNet, live session. Audio never leaves the page. */
 (function () {
   'use strict';
 
@@ -43,6 +43,7 @@
 
   function statusText(s) {
     if (!s) return 'Listening';
+    if (s.status === 'paused') return 'Paused (music time)';
     if (s.status === 'chatter') return 'Chatter!';
     if (s.status === 'teacher') return "You're talking";
     if (s.status === 'music') return 'Steady sound ignored';
@@ -258,13 +259,28 @@
   }
 
   function audioConstraints(deviceId) {
+    // v0.4.2: all three browser "voice call" filters off. Talk Meter plays no sound, so echo cancellation has
+    // nothing to cancel, and it is the one filter that can duck distant talking. Mono is all we use.
     var audio = {
-      echoCancellation: true,
+      echoCancellation: false,
       noiseSuppression: false,
-      autoGainControl: false
+      autoGainControl: false,
+      channelCount: 1
     };
     if (deviceId) audio.deviceId = { exact: deviceId };
     return { audio: audio };
+  }
+
+  // What the browser actually gave us (so the debug readout can show whether AGC / noise suppression are really off).
+  function readTrackInfo(stream) {
+    var info = { agc: null, ns: null, ec: null, rate: null, label: '' };
+    try {
+      var tr = stream.getAudioTracks()[0];
+      var st = tr.getSettings ? tr.getSettings() : {};
+      info.agc = st.autoGainControl; info.ns = st.noiseSuppression; info.ec = st.echoCancellation; info.rate = st.sampleRate || null;
+      info.label = tr.label || '';
+    } catch (e) {}
+    return info;
   }
 
   async function getMicStream(deviceId) {
@@ -349,17 +365,23 @@
     });
   }
 
+  var FLOOR_CAP = 0.008; // a calibration taken during chatter can't push the floor above this
+
   async function onCalibrate() {
     setStatus('cal-status', 'Listening to the room… stay quiet.');
     setProgress('cal-progress', 0, true);
     try {
       var rec = await collectSeconds(CAL_SEC, 'cal-progress', $('mic-select').value);
       var floor = TMAudio.noiseFloorFromSamples(rec.samples, rec.sr);
+      var capped = false;
+      if (floor > FLOOR_CAP) { floor = FLOOR_CAP; capped = true; }
       TMStore.updateSettings({
         noiseFloor: floor,
         calibratedAt: new Date().toISOString()
       });
-      setStatus('cal-status', 'Room noise saved. Floor is ' + floor.toFixed(4) + '.');
+      setStatus('cal-status', capped
+        ? 'That was loud — was someone talking? I saved a safe floor (' + floor.toFixed(4) + ') so the meter can still hear voices. Calibrate again when it’s quiet if you can.'
+        : 'Room noise saved. Floor is ' + floor.toFixed(4) + '.');
     } catch (err) {
       setProgress('cal-progress', 0, false);
       setStatus('cal-status', (err && err.message) || 'Could not use the microphone.', true);
@@ -378,6 +400,7 @@
         if (adapted.noiseFloor == null) adapted.noiseFloor = floor;
       }
       rec.samples = null;
+      if (adapted.noiseFloor > FLOOR_CAP) adapted.noiseFloor = FLOOR_CAP;
       TMStore.updateSettings({
         noiseFloor: adapted.noiseFloor,
         calibratedAt: new Date().toISOString(),
@@ -387,7 +410,9 @@
         roomWindows: adapted.windows
       });
       var msg = 'Room profile saved as numbers only (' + (adapted.windows || 0) + ' windows). Nothing was recorded. ';
-      if ((adapted.speechTh || 0) <= 0.41) {
+      if (adapted.heardTalking) {
+        msg += 'I heard talking during that, so I kept the normal voice threshold — otherwise the meter would learn to ignore chatter. For the best result, run this once when the room is quiet.';
+      } else if ((adapted.speechTh || 0) <= 0.41) {
         msg += 'The room sounds quiet to the meter, so I’ll keep the usual voice threshold.';
       } else {
         msg += 'Voice threshold is now ' + Number(adapted.speechTh).toFixed(2) + ' so leftover room sound is less likely to count as voices.';
@@ -439,6 +464,40 @@
       hear.textContent = s.speechHeard || 'Quiet';
       hear.setAttribute('data-hear', s.speechLabel || 'quiet');
     }
+    paintDebug(s);
+  }
+
+  // Plain-words "what I hear" box for the teacher (and for me, when a class went oddly). Numbers only; no audio.
+  function dbOver(level, floor) {
+    if (!(level > 0) || !(floor > 0)) return '—';
+    var db = 20 * Math.log10(level / floor);
+    return (db >= 0 ? '+' : '') + db.toFixed(0) + ' dB over room';
+  }
+  function paintDebug(s) {
+    var box = $('debug-panel');
+    if (!box || box.hidden) return;
+    var d = s.debug || {};
+    var mi = state.micInfo || {};
+    var yn = function (v) { return v === true ? 'ON' : (v === false ? 'off' : '?'); };
+    var lvl = s.level != null ? s.level : (d.level || 0);
+    var cs = s.cat || {};
+    var catMode = document.body.getAttribute('data-character') || (state.catShown ? 'cat' : 'gauge');
+    var why;
+    if (s.paused) why = 'PAUSED (music time)';
+    else if (s.chatterActive) why = 'YES — ' + (s.crowdActive ? 'many voices' : 'voices over you') + ' (' + (d.catTag || '?') + ')';
+    else if (d.voiced && !s.crowdActive) why = 'no — I only hear one voice / you';
+    else why = 'no — quiet enough';
+    var rows = [
+      ['Counting', why],
+      ['Level', lvl.toFixed(4) + '  ' + dbOver(lvl, d.floor)],
+      ['Many voices', 'P(crowd) ' + (s.pMulti != null ? s.pMulti.toFixed(2) : '—') + '  (turns on at ' + (d.crowdOnTh != null ? d.crowdOnTh.toFixed(2) : '—') + ')  ' + (s.crowdActive ? 'CROWD' : '')],
+      ['Voice gate', 'P(speech) ' + (s.pSpeech != null ? s.pSpeech.toFixed(2) : '—') + ' vs ' + (d.speechTh != null ? Number(d.speechTh).toFixed(2) : '—') + '  → ' + (s.speechHeard || '—')],
+      ['Room floor', (d.floor != null ? d.floor.toFixed(4) : '—') + (d.floorBase != null && d.floor != null && d.floor < d.floorBase * 0.95 ? '  (saved ' + d.floorBase.toFixed(4) + ', lowered)' : '')],
+      ['Cat', (cs.stage != null ? 'stage ' + cs.stage : '—') + ' · display: ' + catMode],
+      ['Mic', (mi.rate ? (mi.rate / 1000).toFixed(1) + ' kHz · ' : '') + 'AGC ' + yn(mi.agc) + ' · noise-suppress ' + yn(mi.ns) + ' · echo-cancel ' + yn(mi.ec)],
+      ['Nets', 'SpeechNet ' + (state.speechNet && state.speechNet.ready ? 'ok' : 'MISSING') + ' · CrowdNet ' + (state.crowdNet && state.crowdNet.ready ? 'ok' : 'MISSING') + ' · v0.4.2']
+    ];
+    box.innerHTML = rows.map(function (r) { return '<div class="dbg-row"><span class="k">' + r[0] + '</span><span class="v">' + r[1] + '</span></div>'; }).join('');
   }
 
   function tickLive() {
@@ -453,6 +512,8 @@
       setStatus('setup-status', 'Record your voice first.', true);
       return;
     }
+    state.paused = false;
+    if ($('btn-pause')) { $('btn-pause').textContent = 'Music time'; $('btn-pause').setAttribute('aria-pressed', 'false'); }
     state.catShown = TMCharacters.isAvailable(data.settings.character) ? data.settings.character === 'cat' : true;
     if (state.demo) {
       state.engine = new TMDetector.TalkMeterEngine({
@@ -460,6 +521,7 @@
         sensitivity: data.settings.sensitivity,
         noiseFloor: data.settings.noiseFloor || 0.002,
         speechNet: state.speechNet,
+        crowdNet: state.crowdNet,
         speechTh: data.settings.roomSpeechTh,
         care: careOpts(data.settings)
       });
@@ -470,12 +532,14 @@
     }
     try {
       var stream = await getMicStream($('mic-select').value || data.settings.micId || '');
+      state.micInfo = readTrackInfo(stream);
       await listMics($('mic-select').value);
       state.engine = new TMDetector.TalkMeterEngine({
         profile: data.profile,
         sensitivity: data.settings.sensitivity,
         noiseFloor: data.settings.noiseFloor || 0.002,
         speechNet: state.speechNet,
+        crowdNet: state.crowdNet,
         speechTh: data.settings.roomSpeechTh,
         care: careOpts(data.settings)
       });
@@ -618,7 +682,7 @@
         $('character-select').value = 'cat';
         return;
       }
-      TMStore.updateSettings({ character: id });
+      TMStore.updateSettings({ character: id, characterChosen: true });
       applyChrome();
     });
     function onCare() {
@@ -634,6 +698,28 @@
     $('cat-sick').addEventListener('input', onCare);
     $('cat-heal').addEventListener('input', onCare);
     TMCharacters.setHandlers({ revive: reviveCat, reset: reviveCat });
+    var dbgBtn = $('btn-debug');
+    if (dbgBtn) {
+      var dbgOn = TMStore.load().settings.showDebug === true || /[?&]debug=1/.test(location.search);
+      $('debug-panel').hidden = !dbgOn;
+      dbgBtn.setAttribute('aria-pressed', dbgOn ? 'true' : 'false');
+      dbgBtn.addEventListener('click', function () {
+        var on = $('debug-panel').hidden;
+        $('debug-panel').hidden = !on;
+        dbgBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        TMStore.updateSettings({ showDebug: on });
+        if (on && state.lastLive) paintDebug(state.lastLive);
+      });
+    }
+    var pauseBtn = $('btn-pause');
+    if (pauseBtn) {
+      pauseBtn.addEventListener('click', function () {
+        state.paused = !state.paused;
+        if (state.engine && state.engine.setPaused) state.engine.setPaused(state.paused);
+        pauseBtn.textContent = state.paused ? 'Resume' : 'Music time';
+        pauseBtn.setAttribute('aria-pressed', state.paused ? 'true' : 'false');
+      });
+    }
     $('btn-start').addEventListener('click', startClass);
     $('btn-end').addEventListener('click', endClass);
     $('btn-new-class').addEventListener('click', startClass);
@@ -820,11 +906,25 @@
       paintLive(catLive(Math.min(13, +mc[1])));
       return;
     }
+    if (name === 'debug-crowd' || name === 'debug-quiet') {
+      boardShot('compact');
+      var crowd = name === 'debug-crowd';
+      state.micInfo = { agc: false, ns: false, ec: false, rate: 48000, label: 'USB mic' };
+      $('debug-panel').hidden = false; $('btn-debug').setAttribute('aria-pressed', 'true');
+      var ls = catLive(crowd ? 6 : 0);
+      ls.chatterActive = crowd; ls.crowdActive = crowd; ls.teacherActive = !crowd; ls.status = crowd ? 'chatter' : 'teacher';
+      ls.pMulti = crowd ? 0.87 : 0.06; ls.pSpeech = crowd ? 0.46 : 0.91; ls.speechHeard = 'Voices'; ls.speechLabel = 'speech'; ls.level = crowd ? 0.0121 : 0.0215;
+      ls.voiceLabel = crowd ? 'lots' : 'just you'; ls.voiceTag = crowd ? 'lots' : 'just-you'; ls.chatterStarts = crowd ? 3 : 0;
+      ls.debug = { floor: 0.0017, floorBase: 0.0017, crowdOnTh: 0.6, speechTh: 0.5, voiced: true, counting: crowd, catTag: crowd ? 'lots' : 'just-you' };
+      state.speechNet = state.speechNet || { ready: true }; state.crowdNet = state.crowdNet || { ready: true };
+      paintLive(ls);
+      return;
+    }
     if (name === 'cat-sheet') {
       document.body.className = 'screen-sheet';
       var sh = document.createElement('div');
       sh.id = 'shot-sheet';
-      sh.innerHTML = '<h1>Talk Meter v0.4.1 — the cat, stage by stage</h1><p>Original pixel art, 96×72 scaled ×2. Outside → waiting room → hospital bed → headstone. Offline fixture render (frames at fixed moments in the idle animation).</p><div class="sheet-grid"></div>';
+      sh.innerHTML = '<h1>Talk Meter v0.4.2 — the cat, stage by stage</h1><p>Original pixel art, 96×72 scaled ×2. Outside → waiting room → hospital bed → headstone. Offline fixture render (frames at fixed moments in the idle animation).</p><div class="sheet-grid"></div>';
       document.body.appendChild(sh);
       var grid = sh.querySelector('.sheet-grid');
       for (var g = 0; g <= 13; g++) {
@@ -907,7 +1007,7 @@
   }
 
   function loadSpeechNet() {
-    return fetch('assets/speechnet.json?v=0.4.1', { cache: 'no-store' }).then(function (r) {
+    return fetch('assets/speechnet.json?v=0.4.2', { cache: 'no-store' }).then(function (r) {
       if (!r.ok) throw new Error('SpeechNet missing');
       return r.json();
     }).then(function (M) {
@@ -923,6 +1023,18 @@
     });
   }
 
+  function loadCrowdNet() {
+    return fetch('assets/crowdnet.json?v=0.4.2', { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('CrowdNet missing');
+      return r.json();
+    }).then(function (M) {
+      state.crowdNet = SpeechNet.load(M);
+      if (state.engine && state.engine.setCrowdNet) state.engine.setCrowdNet(state.crowdNet);
+    }).catch(function (err) {
+      console.warn('CrowdNet failed to load', err);
+    });
+  }
+
   function init() {
     fillCharacterSelect();
     updateEnrollPill();
@@ -931,6 +1043,7 @@
     applyChrome();
     bind();
     loadSpeechNet();
+    loadCrowdNet();
     listMics().catch(function () {});
     var params = new URLSearchParams(location.search);
     var shot = params.get('shot');

@@ -20,7 +20,7 @@
           <img class="brand-mark" src="assets/favicon.svg" alt="">
           <div>
             <h1>Talk Meter</h1>
-            <div class="sub">Steady Bots classroom tool · v0.4.1</div>
+            <div class="sub">Steady Bots classroom tool · v0.4.2</div>
           </div>
         </div>
         <p class="lead">A small window you can park in the corner of the Smartboard. It watches for voices talking over you — not who is talking — and gives you a count at the end of class.</p>
@@ -111,6 +111,8 @@
             <button type="button" class="btn ghost small" id="btn-size" title="Size">Size</button>
             <button type="button" class="btn ghost small" id="btn-corner" title="Corner">Corner</button>
             <button type="button" class="btn ghost small" id="btn-live-fs" title="Full screen">FS</button>
+            <button type="button" class="btn ghost small" id="btn-pause" title="Pause counting while you sing or play music" aria-pressed="false">Music time</button>
+            <button type="button" class="btn ghost small" id="btn-debug" title="Show what the meter hears" aria-pressed="false">What I hear</button>
             <button type="button" class="btn ghost small" id="btn-settings" title="Setup">Setup</button>
           </div>
         </div>
@@ -173,6 +175,7 @@
           </div>
         </div>
 
+        <div id="debug-panel" class="debug-panel" aria-live="off" hidden></div>
         <div class="live-controls">
           <button type="button" class="btn copper" id="btn-end">End class</button>
         </div>

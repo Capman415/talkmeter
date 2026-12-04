@@ -327,7 +327,7 @@ body.size-full.pos-top-left #meter-panel {
   white-space: nowrap;
 }
 .meter-head .live-sub { font-size: 12px; color: var(--mint); margin-top: 4px; }
-.icon-btns { display: flex; gap: 6px; flex-wrap: nowrap; justify-content: flex-start; }
+.icon-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-start; }
 .icon-btns .btn { padding: 5px 9px; font-size: 12px; }
 
 #character-stage { margin: 6px 0 10px; }
@@ -426,6 +426,7 @@ body.size-full.pos-top-left #meter-panel {
 .pill[data-status="chatter"] { background: #5a1e1a; color: #ffd0c8; }
 .pill[data-status="listening"] { color: var(--mint); }
 .pill[data-status="music"] { color: #ffe08a; }
+.pill[data-status="paused"] { background: #3a3a1e; color: #ffe08a; }
 
 .stat {
   margin: 8px 0;
@@ -676,3 +677,12 @@ body.screen-sheet main, body.screen-sheet #backdrop { display: none !important; 
 .cat-art[data-cat-phase="bed"] .cat-name { color: #ffb36a; text-shadow: 0 2px 0 #6a2e10; }
 .cat-art[data-cat-phase="grave"] .cat-name { color: #b8c4d6; text-shadow: 0 2px 0 #1b1a2e; }
 .cat-art[data-cat-phase="grave"] .cat-frame { outline-color: #7d86a8; }
+
+/* v0.4.2 "What I hear" box + music-time button */
+.icon-btns .btn[aria-pressed="true"] { background: var(--gold, #f2b53a); color: #20150a; }
+.debug-panel { margin: 8px 0 4px; padding: 8px 10px; border-radius: 8px; background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.12);
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #cfe9d8; }
+.debug-panel[hidden] { display: none; }
+.debug-panel .dbg-row { display: flex; gap: 8px; }
+.debug-panel .dbg-row .k { flex: 0 0 86px; color: #9fb7a8; }
+.debug-panel .dbg-row .v { flex: 1; word-break: break-word; }

@@ -41,6 +41,8 @@
         position: 'bottom-right',
         size: 'compact',
         character: 'cat',
+        characterChosen: false,
+        showDebug: false,
         catClassMin: 30,
         catSickSpeed: 0.5,
         catHealSpeed: 0.5,
@@ -69,6 +71,10 @@
           }
         }
         base.history = Array.isArray(data.history) ? data.history : [];
+        // v0.4.2 migration: v0.3 saved its default display ("gauge") into every browser that ever changed a
+        // setting, so upgraded browsers kept showing the gauge instead of the cat. Unless the teacher
+        // picked the gauge themselves (characterChosen), show the cat.
+        if (base.settings.character === 'gauge' && !base.settings.characterChosen) base.settings.character = 'cat';
       }
       return base;
     } catch (e) {

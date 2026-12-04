@@ -67,3 +67,8 @@ Original pixel art, drawn in code in `js/pixelcat.js` (side-view running cat for
 - Previews are offline fixture renders. They have not been run with a real microphone, an Onn mic, a Promethean board or in a classroom.
 - The pace numbers are a first guess. Expect to adjust class length and the two sliders after a few real classes.
 - The cat is only as good as the chatter detector (see the README’s Limits).
+
+
+## v0.4.2 pace change
+
+v0.4.2 retuned the cat (see `diagnosis_v0.4.2.md`): about 26 s to the first visible change, ~1.4 min to the waiting room, ~2.8 min to the hospital bed and ~5.6 min of steady "a few voices" to the gravestone at the 30-minute-class defaults ("lots" counts ×1.3, ~4.3 min). Healing is ~20 s per stage but starts only after **6 s of continuous calm**, so a flickering detector can't heal the cat. The Class length / Gets sick / Gets better sliders still scale it. The numbers in the v0.4.1 section above (7.5 minutes, 35 s per stage, 4 s grace, ×1.6) are superseded.

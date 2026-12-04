@@ -345,10 +345,19 @@
       rmses.push(r.rms || 0);
     }
     var adapted = SpeechNet.roomThresholdFromScores(scores, { baseTh: base, cap: opts.cap, margin: opts.margin });
+    // v0.4.2: if the "quiet room" sample is mostly voices (kids chatting during Learn my room), it must NOT
+    // raise the voice gate or the noise floor, or the meter learns to ignore exactly what it should hear.
+    var voiced = 0;
+    for (i = 0; i < scores.length; i++) if (scores[i] >= 0.5) voiced++;
+    var voiceFrac = scores.length ? voiced / scores.length : 0;
+    adapted.voiceFrac = voiceFrac;
+    adapted.heardTalking = voiceFrac >= 0.2;
+    if (adapted.heardTalking) { adapted.speechTh = base; adapted.p95Speech = adapted.p95Speech; }
     rmses.sort(function (a, b) { return a - b; });
     var floor = 0.002;
     if (rmses.length) {
-      var fi = Math.min(rmses.length - 1, Math.max(0, Math.floor(0.8 * rmses.length)));
+      var q = adapted.heardTalking ? 0.2 : 0.8;
+      var fi = Math.min(rmses.length - 1, Math.max(0, Math.floor(q * rmses.length)));
       floor = Math.max(0.0003, rmses[fi]);
     }
     adapted.noiseFloor = floor;
